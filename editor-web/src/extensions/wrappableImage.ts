@@ -33,7 +33,6 @@ declare module '@tiptap/core' {
   }
 }
 
-const EXPAND_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 const CLOSE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
 function getTopLevelBlockRects(editor: Editor, excludePos: number): { blocks: BlockRect[]; positions: number[] } {
@@ -209,15 +208,9 @@ export const WrappableImage = Node.create({
       img.alt = 'Inserted note image';
       img.draggable = false;
 
-      // Subtle action buttons (fullscreen preview & delete)
+      // Minimal delete button shown when selected (double-tap image for fullscreen preview)
       const actions = document.createElement('div');
       actions.className = 'wrappable-image-actions';
-
-      const previewBtn = document.createElement('button');
-      previewBtn.type = 'button';
-      previewBtn.className = 'wrappable-image-btn';
-      previewBtn.setAttribute('aria-label', 'View image fullscreen');
-      previewBtn.innerHTML = EXPAND_SVG;
 
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
@@ -225,7 +218,7 @@ export const WrappableImage = Node.create({
       deleteBtn.setAttribute('aria-label', 'Delete image');
       deleteBtn.innerHTML = CLOSE_SVG;
 
-      actions.append(previewBtn, deleteBtn);
+      actions.append(deleteBtn);
       frame.append(img, actions);
 
       // Four aspect-locked corner resize handles
@@ -284,14 +277,7 @@ export const WrappableImage = Node.create({
         }
       };
 
-      // Action buttons (stop propagation so they don't initiate drag)
-      previewBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-      previewBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        postImagePreview(String(currentNode.attrs.imageId ?? ''), String(currentNode.attrs.src ?? ''));
-      });
-
+      // Delete button (stop propagation so it doesn't initiate drag or tap)
       deleteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
       deleteBtn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -358,9 +344,10 @@ export const WrappableImage = Node.create({
       }
 
       // ================================================================
-      // 2. Tap-to-Select & Drag-to-Snap Repositioning (Left/Right/Center)
+      // 2. Tap-to-Select, Second-Tap Preview & Drag-to-Snap Repositioning
       // ================================================================
       let longPressTimer: number | null = null;
+      let lastTapAt = 0;
 
       frame.addEventListener('pointerdown', (startEvent) => {
         if (startEvent.button !== 0) return;
@@ -386,6 +373,7 @@ export const WrappableImage = Node.create({
         const beginDrag = (clientX: number, clientY: number) => {
           if (isDragging) return;
           isDragging = true;
+          lastTapAt = 0;
           selectThisNode();
           wrapper.classList.add('is-dragging');
 
@@ -516,8 +504,19 @@ export const WrappableImage = Node.create({
               announceToScreenReader(`Image moved to ${wrapModeLabel(currentSnapWrap)}`);
             }
           } else if (movedDist < 8) {
-            // Clean tap selects the image and reveals corner handles + preview/delete icons
-            selectThisNode();
+            const now = Date.now();
+            const isDoubleTap = now - lastTapAt <= 350;
+            if (alreadySelected || isDoubleTap) {
+              lastTapAt = 0;
+              postImagePreview(
+                String(currentNode.attrs.imageId ?? ''),
+                String(currentNode.attrs.src ?? '')
+              );
+            } else {
+              lastTapAt = now;
+              // First tap selects the image and reveals corner handles + delete icon
+              selectThisNode();
+            }
           }
         };
 
