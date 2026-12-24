@@ -45,6 +45,7 @@ export interface AndroidNativeBridge {
   onSelectionChanged(stateJson: string): void;
   onImagePreviewRequested(imageId: string, src: string): void;
   onImageDeleted(imageId: string): void;
+  onDismissKeyboard?(): void;
 }
 
 declare global {
@@ -81,6 +82,10 @@ export function postImagePreview(imageId: string, src: string): void {
 
 export function postImageDeleted(imageId: string): void {
   window.NoteUpAndroid?.onImageDeleted(imageId);
+}
+
+export function postDismissKeyboard(): void {
+  window.NoteUpAndroid?.onDismissKeyboard?.();
 }
 
 export function announceToScreenReader(message: string): void {

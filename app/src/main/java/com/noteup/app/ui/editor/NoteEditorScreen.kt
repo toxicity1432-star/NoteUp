@@ -57,6 +57,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -87,6 +89,8 @@ fun NoteEditorScreen(
 
     val controller = remember { NoteEditorController() }
     val snackbarHostState = remember { SnackbarHostState() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var isFormattingExpanded by remember { mutableStateOf(false) }
     var overflowExpanded by remember { mutableStateOf(false) }
@@ -344,6 +348,10 @@ fun NoteEditorScreen(
                     }
                 },
                 onImageDeleted = { /* Document update syncs image references automatically */ },
+                onDismissKeyboard = {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                },
                 modifier = Modifier.weight(1f),
             )
         }

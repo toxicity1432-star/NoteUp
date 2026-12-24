@@ -1,9 +1,11 @@
 package com.noteup.app.editor
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
+import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -134,6 +136,7 @@ class AndroidBridgeReceiver(
     private val onSelectionChanged: (SelectionState) -> Unit,
     private val onImagePreviewRequested: (imageId: String, src: String) -> Unit,
     private val onImageDeleted: (imageId: String) -> Unit,
+    private val onDismissKeyboard: () -> Unit = {},
 ) {
     @JavascriptInterface
     fun onEditorReady() {
@@ -164,6 +167,11 @@ class AndroidBridgeReceiver(
     @JavascriptInterface
     fun onImageDeleted(imageId: String) {
         mainHandler.post { onImageDeleted(imageId) }
+    }
+
+    @JavascriptInterface
+    fun onDismissKeyboard() {
+        mainHandler.post { onDismissKeyboard() }
     }
 }
 
@@ -200,6 +208,7 @@ fun NoteWebEditor(
     onSelectionChanged: (SelectionState) -> Unit,
     onImagePreviewRequested: (imageId: String, src: String) -> Unit,
     onImageDeleted: (imageId: String) -> Unit,
+    onDismissKeyboard: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -208,6 +217,7 @@ fun NoteWebEditor(
     val latestOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     val latestOnImagePreviewRequested by rememberUpdatedState(onImagePreviewRequested)
     val latestOnImageDeleted by rememberUpdatedState(onImageDeleted)
+    val latestOnDismissKeyboard by rememberUpdatedState(onDismissKeyboard)
     val surfaceColorInt = remember(themeTokens.surface) {
         runCatching { AndroidColor.parseColor(themeTokens.surface) }.getOrDefault(AndroidColor.TRANSPARENT)
     }
@@ -251,6 +261,12 @@ fun NoteWebEditor(
                     ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
                 }
 
+                val dismissSoftKeyboard = {
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(windowToken, 0)
+                    latestOnDismissKeyboard()
+                }
+
                 val bridge = AndroidBridgeReceiver(
                     mainHandler = mainHandler,
                     onReady = {
@@ -259,11 +275,17 @@ fun NoteWebEditor(
                         animate().alpha(1f).setDuration(100L).start()
                     },
                     onDocumentChanged = { latestOnDocumentChanged(it) },
-                    onSelectionChanged = { latestOnSelectionChanged(it) },
+                    onSelectionChanged = { state ->
+                        if (state.selectedImageId != null) {
+                            dismissSoftKeyboard()
+                        }
+                        latestOnSelectionChanged(state)
+                    },
                     onImagePreviewRequested = { imageId, src ->
                         latestOnImagePreviewRequested(imageId, src)
                     },
                     onImageDeleted = { latestOnImageDeleted(it) },
+                    onDismissKeyboard = dismissSoftKeyboard,
                 )
                 addJavascriptInterface(bridge, "NoteUpAndroid")
                 controller.attach(this)

@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
   announceToScreenReader,
+  postDismissKeyboard,
   postImageDeleted,
   type WrapMode,
 } from '../bridge';
@@ -198,9 +199,11 @@ export const WrappableImage = Node.create({
       const wrapper = document.createElement('figure');
       wrapper.className = 'wrappable-image-node';
       wrapper.contentEditable = 'false';
+      wrapper.setAttribute('inputmode', 'none');
 
       const frame = document.createElement('div');
       frame.className = 'wrappable-image-frame';
+      frame.setAttribute('inputmode', 'none');
 
       const img = document.createElement('img');
       img.className = 'wrappable-image-img';
@@ -269,20 +272,36 @@ export const WrappableImage = Node.create({
         }
       });
 
+      const suppressEditorKeyboard = () => {
+        const editorEl = editor.view.dom as HTMLElement;
+        editorEl.setAttribute('inputmode', 'none');
+        if (document.activeElement === editorEl) {
+          editorEl.blur();
+        }
+        window.getSelection()?.removeAllRanges();
+        postDismissKeyboard();
+      };
+
       const selectThisNode = () => {
+        const editorEl = editor.view.dom as HTMLElement;
+        editorEl.setAttribute('inputmode', 'none');
         const pos = typeof getPos === 'function' ? getPos() : null;
         if (typeof pos === 'number') {
           editor.commands.setNodeSelection(pos);
         }
+        suppressEditorKeyboard();
       };
 
       const deselectThisNode = () => {
+        const editorEl = editor.view.dom as HTMLElement;
+        editorEl.setAttribute('inputmode', 'none');
         const pos = typeof getPos === 'function' ? getPos() : null;
         if (typeof pos === 'number') {
           const afterPos = Math.min(pos + currentNode.nodeSize, editor.state.doc.content.size);
           editor.commands.setTextSelection(afterPos);
         }
         wrapper.classList.remove('is-selected');
+        suppressEditorKeyboard();
       };
 
       // Track recent touch timestamp to ignore synthetic mouse events fired after touch on Android WebView
@@ -300,6 +319,7 @@ export const WrappableImage = Node.create({
         if (typeof pos === 'number') {
           isDeleted = true;
           editor.view.dispatch(editor.state.tr.delete(pos, pos + currentNode.nodeSize));
+          suppressEditorKeyboard();
           postImageDeleted(imageId);
           announceToScreenReader('Image deleted');
         }
@@ -365,6 +385,7 @@ export const WrappableImage = Node.create({
                 widthPercent: latestWidthPercent,
               })
             );
+            suppressEditorKeyboard();
             announceToScreenReader(`Image resized to ${latestWidthPercent} percent width`);
           }
         };
@@ -692,6 +713,7 @@ export const WrappableImage = Node.create({
                   currentSnapWrap,
                   nextWidth
                 );
+                suppressEditorKeyboard();
                 announceToScreenReader(`Image moved to ${wrapModeLabel(currentSnapWrap)}`);
               }
             } else if (!alreadySelected) {

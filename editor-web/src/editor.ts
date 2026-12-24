@@ -12,6 +12,7 @@ import { FontSize } from './extensions/fontSize';
 import { WrappableImage } from './extensions/wrappableImage';
 import { extractImageIdsFromDocJson } from './extensions/wrapMath';
 import {
+  postDismissKeyboard,
   postDocumentChanged,
   postReady,
   postSelectionChanged,
@@ -130,6 +131,29 @@ export function createNoteUpEditor(mountEl: HTMLElement): NoteUpEditorApi {
     },
   });
 
+  // Synchronously suppress the Android soft keyboard when touching an image node,
+  // and immediately re-enable it when touching any text area outside an image.
+  const editorDom = editor.view.dom as HTMLElement;
+  const syncKeyboardModeForTarget = (target: EventTarget | null) => {
+    const el = target instanceof Element ? target : null;
+    if (el?.closest('.wrappable-image-node')) {
+      editorDom.setAttribute('inputmode', 'none');
+      if (document.activeElement === editorDom) {
+        editorDom.blur();
+      }
+      postDismissKeyboard();
+    } else {
+      editorDom.removeAttribute('inputmode');
+    }
+  };
+  editorDom.addEventListener('touchstart', (e) => syncKeyboardModeForTarget(e.target), {
+    capture: true,
+    passive: true,
+  });
+  editorDom.addEventListener('mousedown', (e) => syncKeyboardModeForTarget(e.target), {
+    capture: true,
+  });
+
   const api: NoteUpEditorApi = {
     setContent(contentJson: string) {
       suppressUpdateEmit = true;
@@ -185,6 +209,7 @@ export function createNoteUpEditor(mountEl: HTMLElement): NoteUpEditorApi {
     },
 
     execCommand(command: string, argJson?: string) {
+      editorDom.removeAttribute('inputmode');
       const arg = argJson ? JSON.parse(argJson) : undefined;
       switch (command) {
         case 'bold':
@@ -263,6 +288,7 @@ export function createNoteUpEditor(mountEl: HTMLElement): NoteUpEditorApi {
     },
 
     focusEnd() {
+      editorDom.removeAttribute('inputmode');
       editor.commands.focus('end');
     },
   };
