@@ -223,14 +223,14 @@ body {
   -webkit-touch-callout: none;
 }
 
+.wrappable-image-node.is-selected {
+  touch-action: none;
+}
+
 .wrappable-image-node.is-selected .wrappable-image-frame {
   outline: 2.5px solid var(--md-primary);
   outline-offset: 3px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-}
-
-/* When selected, disable browser pan/scroll on the image so dragging repositions cleanly */
-.wrappable-image-node.is-selected .wrappable-image-frame {
   touch-action: none;
   cursor: grab;
 }

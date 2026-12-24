@@ -433,9 +433,10 @@ export const WrappableImage = Node.create({
       // 2. Single-Tap Toggle, Hold-Without-Drag Preview (380ms) & Drag-to-Snap
       //    Built directly on touchstart/touchmove/touchend (+ mouse fallback)
       // ================================================================
-      const TAP_SLOP_PX = 24;
-      const HOLD_MOVE_SLOP_PX = 18;
-      const DRAG_SLOP_PX = 16;
+      const TAP_SLOP_PX = 20;
+      const HOLD_MOVE_SLOP_PX = 12;
+      const SELECTED_DRAG_SLOP_PX = 8;
+      const HORIZONTAL_DRAG_SLOP_PX = 12;
       const HOLD_PREVIEW_MS = 380;
 
       let holdPreviewTimer: number | null = null;
@@ -489,7 +490,8 @@ export const WrappableImage = Node.create({
           if (isDragging || holdPreviewTriggered) return;
           isDragging = true;
           clearHoldTimer();
-          selectThisNode();
+          // Do NOT dispatch a ProseMirror selection transaction mid-drag —
+          // Android WebView can cancel the active touch gesture when selection/focus changes.
           wrapper.classList.add('is-dragging');
 
           if (dragGhost) {
@@ -579,24 +581,38 @@ export const WrappableImage = Node.create({
         }, HOLD_PREVIEW_MS);
 
         const handleMove = (clientX: number, clientY: number, event: Event) => {
-          const dist = Math.hypot(clientX - startX, clientY - startY);
+          const dx = clientX - startX;
+          const dy = clientY - startY;
+          const absDx = Math.abs(dx);
+          const absDy = Math.abs(dy);
+          const dist = Math.hypot(dx, dy);
+
+          // On a selected image, immediately prevent native scroll on the very first move
+          // so Android WebView cannot steal the gesture and emit touchcancel before drag begins.
+          if (alreadySelected && event.cancelable) {
+            event.preventDefault();
+          }
 
           if (dist > HOLD_MOVE_SLOP_PX) {
             clearHoldTimer();
           }
 
           if (!isDragging) {
-            if (alreadySelected && dist > DRAG_SLOP_PX) {
+            if (alreadySelected && dist > SELECTED_DRAG_SLOP_PX) {
               beginDrag(clientX, clientY);
-            } else if (!alreadySelected && dist > TAP_SLOP_PX) {
-              // User is scrolling the note — cancel hold timer and let native scroll proceed
+            } else if (!alreadySelected && absDx > HORIZONTAL_DRAG_SLOP_PX && absDx > absDy * 1.25) {
+              // Horizontal swipe on an unselected image starts drag-to-wrap directly
+              if (event.cancelable) event.preventDefault();
+              beginDrag(clientX, clientY);
+            } else if (!alreadySelected && absDy > TAP_SLOP_PX && absDy >= absDx) {
+              // Vertical swipe on an unselected image lets the note scroll normally
               cleanup();
               return;
             }
           }
 
           if (isDragging) {
-            event.preventDefault();
+            if (event.cancelable) event.preventDefault();
             updateDropPreview(clientX, clientY);
           }
         };
@@ -682,9 +698,13 @@ export const WrappableImage = Node.create({
         const target = e.target as HTMLElement | null;
         if (target?.closest('button, .resize-handle')) return;
         lastTouchTime = Date.now();
+        // When selected, claim the touch stream immediately so Android WebView never starts scrolling
+        if (wrapper.classList.contains('is-selected')) {
+          e.preventDefault();
+        }
         const t = e.touches[0];
         startFrameInteraction(t.clientX, t.clientY, true, t.identifier);
-      }, { passive: true });
+      }, { passive: false });
 
       frame.addEventListener('mousedown', (e) => {
         if (isSyntheticMouse() || e.button !== 0) return;
