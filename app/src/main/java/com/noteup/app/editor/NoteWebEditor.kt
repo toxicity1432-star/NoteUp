@@ -21,17 +21,26 @@ import com.noteup.app.data.media.ImageStorageManager
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
 
 private val BridgeJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
 
+private data class PendingImageInsert(
+    val imageId: String,
+    val assetUrl: String,
+    val aspectRatio: Float?,
+)
+
 class NoteEditorController {
     private var webView: WebView? = null
     private var isReady: Boolean = false
     private var pendingContentJson: String? = null
     private var pendingTheme: EditorThemeTokens? = null
+    private val pendingImages = mutableListOf<PendingImageInsert>()
 
     internal fun attach(view: WebView) {
         webView = view
@@ -46,6 +55,11 @@ class NoteEditorController {
         isReady = true
         pendingTheme?.let { applyTheme(it) }
         pendingContentJson?.let { setContent(it) }
+        if (pendingImages.isNotEmpty()) {
+            val queued = pendingImages.toList()
+            pendingImages.clear()
+            queued.forEach { insertImage(it.imageId, it.assetUrl, it.aspectRatio) }
+        }
     }
 
     fun setContent(contentJson: String) {
@@ -63,10 +77,13 @@ class NoteEditorController {
     }
 
     fun insertImage(imageId: String, assetUrl: String, aspectRatio: Float?) {
-        if (!isReady) return
+        if (!isReady) {
+            pendingImages.add(PendingImageInsert(imageId, assetUrl, aspectRatio))
+            return
+        }
         val qId = JSONObject.quote(imageId)
         val qUrl = JSONObject.quote(assetUrl)
-        val ratioExpr = aspectRatio?.toString() ?: "null"
+        val ratioExpr = aspectRatio?.takeIf { it.isFinite() && it > 0f }?.toString() ?: "null"
         eval("window.NoteUpEditor && window.NoteUpEditor.insertImage($qId, $qUrl, $ratioExpr);")
     }
 
@@ -91,7 +108,6 @@ class NoteEditorController {
         view.evaluateJavascript("window.NoteUpEditor ? window.NoteUpEditor.flushContent() : ''") { raw ->
             val decoded = runCatching {
                 if (raw.isNullOrBlank() || raw == "null") return@runCatching null
-                // evaluateJavascript returns a JSON-encoded string literal
                 val unwrapped = BridgeJson.decodeFromString<String>(raw)
                 if (unwrapped.isBlank()) null else BridgeJson.decodeFromString<DocumentUpdatePayload>(unwrapped)
             }.getOrNull()
@@ -146,6 +162,29 @@ private class AndroidBridgeReceiver(
     }
 }
 
+/**
+ * Serves local WebP images from `filesDir/images/` with an explicit `image/webp` MIME type
+ * so all Android versions and OEM WebViews render inserted images reliably.
+ */
+private class LocalImagesPathHandler(private val imagesDir: File) : WebViewAssetLoader.PathHandler {
+    override fun handle(path: String): WebResourceResponse? {
+        val baseCanonical = runCatching { imagesDir.canonicalFile }.getOrNull() ?: return null
+        val target = runCatching { File(baseCanonical, path).canonicalFile }.getOrNull() ?: return null
+        if (!target.path.startsWith(baseCanonical.path + File.separator) || !target.isFile) {
+            return null
+        }
+        val mime = when (target.extension.lowercase()) {
+            "webp" -> "image/webp"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            else -> "application/octet-stream"
+        }
+        return runCatching {
+            WebResourceResponse(mime, null, FileInputStream(target))
+        }.getOrNull()
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NoteWebEditor(
@@ -175,10 +214,7 @@ fun NoteWebEditor(
         factory = { context ->
             val assetLoader = WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
-                .addPathHandler(
-                    "/images/",
-                    WebViewAssetLoader.InternalStoragePathHandler(context, imageStorage.imagesDir),
-                )
+                .addPathHandler("/images/", LocalImagesPathHandler(imageStorage.imagesDir))
                 .build()
 
             WebView(context).apply {

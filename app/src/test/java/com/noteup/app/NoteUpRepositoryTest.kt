@@ -102,4 +102,25 @@ class NoteUpRepositoryTest {
         assertNull(repo.getNoteById(oldNote.id))
         assertNotNull(repo.getNoteById(recentNote.id))
     }
+
+    @Test
+    fun importImageForNoteSavesLocalWebpAndMetadata() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sourceFile = java.io.File(context.cacheDir, "test_source.png")
+        val bmp = android.graphics.Bitmap.createBitmap(200, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        java.io.FileOutputStream(sourceFile).use { fos ->
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos)
+        }
+        bmp.recycle()
+
+        val note = repo.createNote(title = "Photo Note")
+        val imported = repo.importImageForNote(note.id, android.net.Uri.fromFile(sourceFile))
+
+        assertTrue(imported.fileName.endsWith(".webp"))
+        assertEquals(200, imported.width)
+        assertEquals(100, imported.height)
+        assertTrue(imageStorage.resolveImageFile(imported.fileName).exists())
+        assertTrue(imageStorage.resolveImageFile(imported.fileName).length() > 0L)
+        assertEquals(1, db.noteImageDao().getImagesForNote(note.id).size)
+    }
 }

@@ -113,12 +113,18 @@ class NoteEditorViewModel(
         )
     }
 
-    fun importImage(uri: Uri, onImported: (ImportedImage) -> Unit) {
+    fun importImage(
+        uri: Uri,
+        onImported: (ImportedImage) -> Unit,
+        onError: (String) -> Unit,
+    ) {
         viewModelScope.launch {
             runCatching {
                 repository.importImageForNote(noteId, uri)
             }.onSuccess { imported ->
                 onImported(imported)
+            }.onFailure { err ->
+                onError(err.message ?: "Could not insert image")
             }
         }
     }

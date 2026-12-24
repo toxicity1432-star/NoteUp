@@ -155,28 +155,40 @@ export const WrappableImage = Node.create({
     return {
       insertWrappableImage:
         (attrs) =>
-        ({ chain }) => {
+        ({ state, dispatch }) => {
           const wrap: WrapMode = attrs.wrap ?? 'center';
           const widthPercent = clampWidthPercent(
             attrs.widthPercent ?? DEFAULT_CENTER_WIDTH_PERCENT,
             wrap
           );
-          return chain()
-            .focus()
-            .insertContent([
-              {
-                type: this.name,
-                attrs: {
-                  imageId: attrs.imageId,
-                  src: attrs.src,
-                  wrap,
-                  widthPercent,
-                  aspectRatio: attrs.aspectRatio ?? null,
-                },
-              },
-              { type: 'paragraph' },
-            ])
-            .run();
+          const imageType = state.schema.nodes[this.name];
+          const paragraphType = state.schema.nodes.paragraph;
+          if (!imageType) return false;
+
+          const imageNode = imageType.create({
+            imageId: attrs.imageId,
+            src: attrs.src,
+            wrap,
+            widthPercent,
+            aspectRatio: attrs.aspectRatio ?? null,
+          });
+
+          if (!dispatch) return true;
+
+          const { $from } = state.selection;
+          let insertPos = state.doc.content.size;
+          if ($from.depth >= 1) {
+            const topBlock = $from.node(1);
+            // If current block is an empty paragraph, insert right before it so text stays cleanly below
+            insertPos = topBlock.textContent.length === 0 ? $from.before(1) : $from.after(1);
+          }
+
+          let tr = state.tr.insert(insertPos, imageNode);
+          if (paragraphType && tr.doc.lastChild?.type.name === this.name) {
+            tr = tr.insert(tr.doc.content.size, paragraphType.create());
+          }
+          dispatch(tr.scrollIntoView());
+          return true;
         },
     };
   },

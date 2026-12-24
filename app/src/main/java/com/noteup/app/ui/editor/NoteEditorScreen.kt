@@ -34,6 +34,8 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -44,7 +46,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -77,6 +81,8 @@ fun NoteEditorScreen(
     val selectionState by viewModel.selectionState.collectAsState()
 
     val controller = remember { NoteEditorController() }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var isFormattingExpanded by remember { mutableStateOf(false) }
     var overflowExpanded by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }
@@ -129,17 +135,24 @@ fun NoteEditorScreen(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            viewModel.importImage(uri) { imported ->
-                controller.insertImage(
-                    imageId = imported.id,
-                    assetUrl = imported.webAssetUrl,
-                    aspectRatio = imported.aspectRatio,
-                )
-            }
+            viewModel.importImage(
+                uri = uri,
+                onImported = { imported ->
+                    controller.insertImage(
+                        imageId = imported.id,
+                        assetUrl = imported.webAssetUrl,
+                        aspectRatio = imported.aspectRatio,
+                    )
+                },
+                onError = { message ->
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                },
+            )
         }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {},
