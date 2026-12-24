@@ -208,6 +208,9 @@ fun NoteWebEditor(
     val latestOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     val latestOnImagePreviewRequested by rememberUpdatedState(onImagePreviewRequested)
     val latestOnImageDeleted by rememberUpdatedState(onImageDeleted)
+    val surfaceColorInt = remember(themeTokens.surface) {
+        runCatching { AndroidColor.parseColor(themeTokens.surface) }.getOrDefault(AndroidColor.TRANSPARENT)
+    }
 
     LaunchedEffect(themeTokens) {
         controller.applyTheme(themeTokens)
@@ -221,6 +224,9 @@ fun NoteWebEditor(
 
     AndroidView(
         modifier = modifier.fillMaxSize(),
+        update = { webView ->
+            webView.setBackgroundColor(surfaceColorInt)
+        },
         factory = { context ->
             val assetLoader = WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
@@ -228,7 +234,8 @@ fun NoteWebEditor(
                 .build()
 
             WebView(context).apply {
-                setBackgroundColor(AndroidColor.TRANSPARENT)
+                setBackgroundColor(surfaceColorInt)
+                alpha = 0f
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = false
                 settings.allowFileAccess = false
@@ -249,6 +256,7 @@ fun NoteWebEditor(
                     onReady = {
                         controller.markReady()
                         controller.applyTheme(latestTheme)
+                        animate().alpha(1f).setDuration(100L).start()
                     },
                     onDocumentChanged = { latestOnDocumentChanged(it) },
                     onSelectionChanged = { latestOnSelectionChanged(it) },
@@ -259,7 +267,16 @@ fun NoteWebEditor(
                 )
                 addJavascriptInterface(bridge, "NoteUpAndroid")
                 controller.attach(this)
-                loadUrl("https://appassets.androidplatform.net/assets/editor/index.html")
+
+                val mode = if (latestTheme.isDark) "dark" else "light"
+                val initialUrl = android.net.Uri.parse("https://appassets.androidplatform.net/assets/editor/index.html")
+                    .buildUpon()
+                    .appendQueryParameter("theme", mode)
+                    .appendQueryParameter("bg", latestTheme.surface)
+                    .appendQueryParameter("fg", latestTheme.onSurface)
+                    .build()
+                    .toString()
+                loadUrl(initialUrl)
             }
         },
     )

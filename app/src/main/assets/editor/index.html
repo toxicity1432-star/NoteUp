@@ -8,6 +8,27 @@
     />
     <meta name="color-scheme" content="light dark" />
     <title>NoteUp Editor</title>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var theme = params.get('theme');
+        var bg = params.get('bg');
+        var fg = params.get('fg');
+        var root = document.documentElement;
+        if (theme === 'dark' || theme === 'light') {
+          root.dataset.theme = theme;
+          root.style.colorScheme = theme;
+        }
+        if (bg) {
+          root.style.setProperty('--md-surface', bg);
+          root.style.backgroundColor = bg;
+        }
+        if (fg) {
+          root.style.setProperty('--md-on-surface', fg);
+          root.style.color = fg;
+        }
+      })();
+    </script>
     <script type="module" crossorigin src="./editor.js"></script>
     <link rel="stylesheet" crossorigin href="./editor.css">
   </head>

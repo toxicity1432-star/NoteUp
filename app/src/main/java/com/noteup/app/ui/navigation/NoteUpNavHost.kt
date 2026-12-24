@@ -1,6 +1,13 @@
 package com.noteup.app.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -27,42 +34,51 @@ fun NoteUpNavHost(
 ) {
     val navController = rememberNavController()
 
-    NavHost(
-        navController = navController,
-        startDestination = Routes.HOME,
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        composable(Routes.HOME) {
-            val homeViewModel: HomeViewModel = viewModel(
-                factory = HomeViewModel.factory(
-                    repository = container.repository,
-                    preferences = container.preferences,
-                    imageStorage = container.imageStorage,
-                ),
-            )
-            HomeScreen(
-                viewModel = homeViewModel,
-                onOpenNote = { noteId -> navController.navigate(Routes.editor(noteId)) },
-            )
-        }
+        NavHost(
+            navController = navController,
+            startDestination = Routes.HOME,
+            enterTransition = { fadeIn(animationSpec = tween(160)) },
+            exitTransition = { fadeOut(animationSpec = tween(160)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(160)) },
+            popExitTransition = { fadeOut(animationSpec = tween(160)) },
+        ) {
+            composable(Routes.HOME) {
+                val homeViewModel: HomeViewModel = viewModel(
+                    factory = HomeViewModel.factory(
+                        repository = container.repository,
+                        preferences = container.preferences,
+                        imageStorage = container.imageStorage,
+                    ),
+                )
+                HomeScreen(
+                    viewModel = homeViewModel,
+                    onOpenNote = { noteId -> navController.navigate(Routes.editor(noteId)) },
+                )
+            }
 
-        composable(
-            route = Routes.EDITOR,
-            arguments = listOf(navArgument("noteId") { type = NavType.StringType }),
-        ) { backStackEntry ->
-            val noteId = backStackEntry.arguments?.getString("noteId") ?: return@composable
-            val editorViewModel: NoteEditorViewModel = viewModel(
-                key = "editor_$noteId",
-                factory = NoteEditorViewModel.factory(
-                    noteId = noteId,
-                    repository = container.repository,
-                    imageStorage = container.imageStorage,
-                ),
-            )
-            NoteEditorScreen(
-                viewModel = editorViewModel,
-                themeMode = themeMode,
-                onNavigateBack = { navController.popBackStack() },
-            )
+            composable(
+                route = Routes.EDITOR,
+                arguments = listOf(navArgument("noteId") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val noteId = backStackEntry.arguments?.getString("noteId") ?: return@composable
+                val editorViewModel: NoteEditorViewModel = viewModel(
+                    key = "editor_$noteId",
+                    factory = NoteEditorViewModel.factory(
+                        noteId = noteId,
+                        repository = container.repository,
+                        imageStorage = container.imageStorage,
+                    ),
+                )
+                NoteEditorScreen(
+                    viewModel = editorViewModel,
+                    themeMode = themeMode,
+                    onNavigateBack = { navController.popBackStack() },
+                )
+            }
         }
     }
 }
