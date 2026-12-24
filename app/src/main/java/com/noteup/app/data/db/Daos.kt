@@ -84,6 +84,14 @@ interface NoteDao {
         syncState: SyncState = SyncState.PENDING,
     )
 
+    @Query("UPDATE notes SET title = :title, updated_at = :updatedAt, sync_state = :syncState WHERE id = :noteId")
+    suspend fun updateTitle(
+        noteId: String,
+        title: String,
+        updatedAt: Long,
+        syncState: SyncState = SyncState.PENDING,
+    )
+
     @Query("UPDATE notes SET is_favorite = :isFavorite, updated_at = :updatedAt, sync_state = :syncState WHERE id = :noteId")
     suspend fun setFavorite(
         noteId: String,
@@ -142,6 +150,9 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :noteId")
     suspend fun hardDeleteNote(noteId: String)
+
+    @Query("DELETE FROM notes WHERE folder_id IN (:folderIds) AND deleted_at IS NOT NULL")
+    suspend fun hardDeleteTrashedNotesInFolders(folderIds: List<String>)
 
     @Query("DELETE FROM notes WHERE deleted_at IS NOT NULL")
     suspend fun hardDeleteAllTrashedNotes()

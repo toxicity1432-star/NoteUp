@@ -55,7 +55,8 @@ class NoteUpRepository(
         if (ftsQuery.isEmpty()) {
             return observeAllActiveNotes()
         }
-        val likeQuery = "%${rawQuery.trim()}%"
+        val cleanTagQuery = rawQuery.trim().removePrefix("#").trim()
+        val likeQuery = "%$cleanTagQuery%"
         return noteDao.searchActiveNotes(ftsQuery, likeQuery)
     }
 
@@ -87,6 +88,19 @@ class NoteUpRepository(
 
     suspend fun getNoteById(noteId: String): NoteEntity? = noteDao.getNoteById(noteId)
 
+    suspend fun updateNoteTitle(
+        noteId: String,
+        title: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        noteDao.updateTitle(
+            noteId = noteId,
+            title = title,
+            updatedAt = nowMillis,
+            syncState = SyncState.PENDING,
+        )
+    }
+
     suspend fun saveNoteContent(
         noteId: String,
         title: String,
@@ -110,6 +124,26 @@ class NoteUpRepository(
                 imageDao.deleteAllImagesForNote(noteId)
             } else {
                 imageDao.deleteRemovedImagesForNote(noteId, activeImageIds)
+                // Re-ensure DB rows for images brought back via editor Undo
+                val existingIds = imageDao.getImagesForNote(noteId).map { it.id }.toSet()
+                for (imgId in activeImageIds) {
+                    if (imgId !in existingIds) {
+                        val file = imageStorage.resolveImageFileById(imgId)
+                        if (file.exists()) {
+                            imageDao.insertImage(
+                                NoteImageEntity(
+                                    id = imgId,
+                                    noteId = noteId,
+                                    fileName = file.name,
+                                    width = 0,
+                                    height = 0,
+                                    createdAt = nowMillis,
+                                    deletedAt = null,
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -251,6 +285,7 @@ class NoteUpRepository(
             val allFolders = folderDao.getAllFolders()
             val subtreeIds = collectSubtreeFolderIds(folderId, allFolders)
             if (subtreeIds.isNotEmpty()) {
+                noteDao.hardDeleteTrashedNotesInFolders(subtreeIds)
                 folderDao.hardDeleteFolders(subtreeIds)
             }
         }

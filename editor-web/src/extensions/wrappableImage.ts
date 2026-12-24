@@ -4,7 +4,6 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
   announceToScreenReader,
   postImageDeleted,
-  postImagePreview,
   type WrapMode,
 } from '../bridge';
 import {
@@ -387,6 +386,7 @@ export const WrappableImage = Node.create({
         const onTouchEnd = (e: TouchEvent) => {
           if (touchId !== null && !findTouch(e.changedTouches)) return;
           lastTouchTime = Date.now();
+          if (e.cancelable) e.preventDefault();
           commitResize();
         };
 
@@ -401,7 +401,7 @@ export const WrappableImage = Node.create({
 
         if (isTouch) {
           document.addEventListener('touchmove', onTouchMove, { passive: false });
-          document.addEventListener('touchend', onTouchEnd);
+          document.addEventListener('touchend', onTouchEnd, { passive: false });
           document.addEventListener('touchcancel', onTouchEnd);
         } else {
           document.addEventListener('mousemove', onMouseMove);
@@ -422,7 +422,11 @@ export const WrappableImage = Node.create({
         }, { passive: false });
 
         handle.addEventListener('mousedown', (e) => {
-          if (isSyntheticMouse() || e.button !== 0) return;
+          if (isSyntheticMouse()) {
+            e.preventDefault();
+            return;
+          }
+          if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
           startCornerResize(corner, e.clientX, false, null);
@@ -430,27 +434,20 @@ export const WrappableImage = Node.create({
       }
 
       // ================================================================
-      // 2. Single-Tap Toggle, Hold-Without-Drag Preview (380ms) & Drag-to-Snap
+      // 2. Single-Tap Select, Hold-to-Drag (280ms) & Drag-to-Snap
       //    Built directly on touchstart/touchmove/touchend (+ mouse fallback)
+      //    Fullscreen preview is triggered via the native TopAppBar button.
       // ================================================================
-      const TAP_SLOP_PX = 20;
+      const TAP_SLOP_PX = 14;
       const HOLD_MOVE_SLOP_PX = 12;
       const SELECTED_DRAG_SLOP_PX = 8;
       const HORIZONTAL_DRAG_SLOP_PX = 12;
-      const HOLD_PREVIEW_MS = 380;
+      const HOLD_DRAG_MS = 280;
+      const EDGE_SCROLL_ZONE_PX = 64;
+      const MAX_EDGE_SCROLL_SPEED = 14;
 
-      let holdPreviewTimer: number | null = null;
-      let lastPreviewAt = 0;
-
-      const triggerFullscreenPreview = () => {
-        const now = Date.now();
-        if (now - lastPreviewAt < 500) return;
-        lastPreviewAt = now;
-        postImagePreview(
-          String(currentNode.attrs.imageId ?? ''),
-          String(currentNode.attrs.src ?? '')
-        );
-      };
+      let longPressTimer: number | null = null;
+      let autoScrollRaf: number | null = null;
 
       frame.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -469,7 +466,11 @@ export const WrappableImage = Node.create({
         const offsetY = startY - startRect.top;
 
         let isDragging = false;
-        let holdPreviewTriggered = false;
+        let hasMovedAfterPickup = false;
+        let pickupX = startX;
+        let pickupY = startY;
+        let lastClientX = startX;
+        let lastClientY = startY;
         let currentSnapWrap: WrapMode = (currentNode.attrs.wrap as WrapMode) || 'center';
         let currentTargetBlockIndex = 0;
 
@@ -479,16 +480,55 @@ export const WrappableImage = Node.create({
         const editorEl = editor.view.dom as HTMLElement;
 
         const clearHoldTimer = () => {
-          if (holdPreviewTimer !== null) {
-            window.clearTimeout(holdPreviewTimer);
-            holdPreviewTimer = null;
+          if (longPressTimer !== null) {
+            window.clearTimeout(longPressTimer);
+            longPressTimer = null;
           }
           wrapper.classList.remove('is-holding');
         };
 
-        const beginDrag = (clientX: number, clientY: number) => {
-          if (isDragging || holdPreviewTriggered) return;
+        const stopAutoScroll = () => {
+          if (autoScrollRaf !== null) {
+            window.cancelAnimationFrame(autoScrollRaf);
+            autoScrollRaf = null;
+          }
+        };
+
+        const tickAutoScroll = () => {
+          if (!isDragging) {
+            autoScrollRaf = null;
+            return;
+          }
+          const vh = window.innerHeight;
+          let deltaY = 0;
+          if (lastClientY < EDGE_SCROLL_ZONE_PX) {
+            const ratio = Math.min(1, (EDGE_SCROLL_ZONE_PX - lastClientY) / EDGE_SCROLL_ZONE_PX);
+            deltaY = -Math.ceil(ratio * MAX_EDGE_SCROLL_SPEED);
+          } else if (lastClientY > vh - EDGE_SCROLL_ZONE_PX) {
+            const ratio = Math.min(1, (lastClientY - (vh - EDGE_SCROLL_ZONE_PX)) / EDGE_SCROLL_ZONE_PX);
+            deltaY = Math.ceil(ratio * MAX_EDGE_SCROLL_SPEED);
+          }
+          if (deltaY !== 0) {
+            const before = window.scrollY;
+            window.scrollBy(0, deltaY);
+            if (window.scrollY !== before) {
+              hasMovedAfterPickup = true;
+              updateDropPreview(lastClientX, lastClientY);
+            }
+          }
+          autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
+        };
+
+        const beginDrag = (clientX: number, clientY: number, movedImmediately: boolean) => {
+          if (isDragging) return;
           isDragging = true;
+          pickupX = clientX;
+          pickupY = clientY;
+          lastClientX = clientX;
+          lastClientY = clientY;
+          if (movedImmediately) {
+            hasMovedAfterPickup = true;
+          }
           clearHoldTimer();
           // Do NOT dispatch a ProseMirror selection transaction mid-drag —
           // Android WebView can cancel the active touch gesture when selection/focus changes.
@@ -505,6 +545,8 @@ export const WrappableImage = Node.create({
             dragGhost.style.transform = `translate3d(${clientX - Math.min(offsetX, 80)}px, ${clientY - Math.min(offsetY, 80)}px, 0)`;
           }
           updateDropPreview(clientX, clientY);
+          stopAutoScroll();
+          autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
         };
 
         const updateDropPreview = (clientX: number, clientY: number) => {
@@ -555,6 +597,8 @@ export const WrappableImage = Node.create({
 
         const cleanup = () => {
           clearHoldTimer();
+          stopAutoScroll();
+          document.removeEventListener('keydown', onKeyDown);
           if (isTouch) {
             document.removeEventListener('touchmove', onTouchMove);
             document.removeEventListener('touchend', onTouchEnd);
@@ -568,44 +612,52 @@ export const WrappableImage = Node.create({
           if (dragGhost) dragGhost.hidden = true;
         };
 
-        // Hold still without dragging for 380ms -> open fullscreen image preview
+        const onKeyDown = (e: KeyboardEvent) => {
+          if (e.key === 'Escape' && isDragging) {
+            e.preventDefault();
+            cleanup();
+            announceToScreenReader('Image drag canceled');
+          }
+        };
+
+        // Hold for 280ms on any image -> pick it up into drag mode immediately
         clearHoldTimer();
         wrapper.classList.add('is-holding');
-        holdPreviewTimer = window.setTimeout(() => {
-          holdPreviewTimer = null;
+        longPressTimer = window.setTimeout(() => {
+          longPressTimer = null;
           if (!isDragging) {
-            holdPreviewTriggered = true;
-            cleanup();
-            triggerFullscreenPreview();
+            beginDrag(lastClientX, lastClientY, false);
           }
-        }, HOLD_PREVIEW_MS);
+        }, HOLD_DRAG_MS);
 
         const handleMove = (clientX: number, clientY: number, event: Event) => {
+          lastClientX = clientX;
+          lastClientY = clientY;
           const dx = clientX - startX;
           const dy = clientY - startY;
           const absDx = Math.abs(dx);
           const absDy = Math.abs(dy);
           const dist = Math.hypot(dx, dy);
 
-          // On a selected image, immediately prevent native scroll on the very first move
-          // so Android WebView cannot steal the gesture and emit touchcancel before drag begins.
-          if (alreadySelected && event.cancelable) {
+          // On a selected image or once drag is active, prevent native scroll immediately
+          // so Android WebView cannot steal the gesture and emit touchcancel.
+          if ((alreadySelected || isDragging) && event.cancelable) {
             event.preventDefault();
           }
 
-          if (dist > HOLD_MOVE_SLOP_PX) {
+          if (!isDragging && dist > HOLD_MOVE_SLOP_PX) {
             clearHoldTimer();
           }
 
           if (!isDragging) {
             if (alreadySelected && dist > SELECTED_DRAG_SLOP_PX) {
-              beginDrag(clientX, clientY);
+              beginDrag(clientX, clientY, true);
             } else if (!alreadySelected && absDx > HORIZONTAL_DRAG_SLOP_PX && absDx > absDy * 1.25) {
               // Horizontal swipe on an unselected image starts drag-to-wrap directly
               if (event.cancelable) event.preventDefault();
-              beginDrag(clientX, clientY);
+              beginDrag(clientX, clientY, true);
             } else if (!alreadySelected && absDy > TAP_SLOP_PX && absDy >= absDx) {
-              // Vertical swipe on an unselected image lets the note scroll normally
+              // Vertical swipe on an unselected image before hold completes lets the note scroll normally
               cleanup();
               return;
             }
@@ -613,6 +665,9 @@ export const WrappableImage = Node.create({
 
           if (isDragging) {
             if (event.cancelable) event.preventDefault();
+            if (!hasMovedAfterPickup && Math.hypot(clientX - pickupX, clientY - pickupY) > 6) {
+              hasMovedAfterPickup = true;
+            }
             updateDropPreview(clientX, clientY);
           }
         };
@@ -620,25 +675,28 @@ export const WrappableImage = Node.create({
         const handleEnd = (clientX: number, clientY: number) => {
           const movedDist = Math.hypot(clientX - startX, clientY - startY);
           const wasDragging = isDragging;
-          const didTriggerPreview = holdPreviewTriggered;
+          const didMove = hasMovedAfterPickup;
           cleanup();
 
-          if (didTriggerPreview) return;
-
           if (wasDragging) {
-            const pos = typeof getPos === 'function' ? getPos() : null;
-            if (typeof pos === 'number') {
-              const prevWrap = (currentNode.attrs.wrap as WrapMode) || 'center';
-              const prevWidth = Number(currentNode.attrs.widthPercent) || DEFAULT_CENTER_WIDTH_PERCENT;
-              const nextWidth = adjustWidthForWrapChange(prevWidth, prevWrap, currentSnapWrap);
-              moveImageNodeToTopLevelIndex(
-                editor,
-                pos,
-                currentTargetBlockIndex,
-                currentSnapWrap,
-                nextWidth
-              );
-              announceToScreenReader(`Image moved to ${wrapModeLabel(currentSnapWrap)}`);
+            if (didMove) {
+              const pos = typeof getPos === 'function' ? getPos() : null;
+              if (typeof pos === 'number') {
+                const prevWrap = (currentNode.attrs.wrap as WrapMode) || 'center';
+                const prevWidth = Number(currentNode.attrs.widthPercent) || DEFAULT_CENTER_WIDTH_PERCENT;
+                const nextWidth = adjustWidthForWrapChange(prevWidth, prevWrap, currentSnapWrap);
+                moveImageNodeToTopLevelIndex(
+                  editor,
+                  pos,
+                  currentTargetBlockIndex,
+                  currentSnapWrap,
+                  nextWidth
+                );
+                announceToScreenReader(`Image moved to ${wrapModeLabel(currentSnapWrap)}`);
+              }
+            } else if (!alreadySelected) {
+              // Held in place and released without moving -> select cleanly without jumping wrap zone
+              selectThisNode();
             }
           } else if (movedDist <= TAP_SLOP_PX) {
             if (!alreadySelected) {
@@ -666,6 +724,12 @@ export const WrappableImage = Node.create({
           const t = findTouch(e.changedTouches);
           if (!t) return;
           lastTouchTime = Date.now();
+          const movedDist = Math.hypot(t.clientX - startX, t.clientY - startY);
+          // Suppress synthetic mousedown/click/selectionchange inside contenteditable
+          // so Android WebView never immediately deselects the image or pops up the keyboard.
+          if (e.cancelable && (isDragging || movedDist <= TAP_SLOP_PX)) {
+            e.preventDefault();
+          }
           handleEnd(t.clientX, t.clientY);
         };
 
@@ -683,9 +747,10 @@ export const WrappableImage = Node.create({
           handleEnd(e.clientX, e.clientY);
         };
 
+        document.addEventListener('keydown', onKeyDown);
         if (isTouch) {
           document.addEventListener('touchmove', onTouchMove, { passive: false });
-          document.addEventListener('touchend', onTouchEnd);
+          document.addEventListener('touchend', onTouchEnd, { passive: false });
           document.addEventListener('touchcancel', onTouchCancel);
         } else {
           document.addEventListener('mousemove', onMouseMove);
@@ -707,7 +772,11 @@ export const WrappableImage = Node.create({
       }, { passive: false });
 
       frame.addEventListener('mousedown', (e) => {
-        if (isSyntheticMouse() || e.button !== 0) return;
+        if (isSyntheticMouse()) {
+          e.preventDefault();
+          return;
+        }
+        if (e.button !== 0) return;
         const target = e.target as HTMLElement | null;
         if (target?.closest('button, .resize-handle')) return;
         startFrameInteraction(e.clientX, e.clientY, false, null);
@@ -742,8 +811,11 @@ export const WrappableImage = Node.create({
           );
         },
         destroy() {
-          if (holdPreviewTimer !== null) {
-            window.clearTimeout(holdPreviewTimer);
+          if (longPressTimer !== null) {
+            window.clearTimeout(longPressTimer);
+          }
+          if (autoScrollRaf !== null) {
+            window.cancelAnimationFrame(autoScrollRaf);
           }
         },
       };

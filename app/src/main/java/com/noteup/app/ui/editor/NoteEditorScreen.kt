@@ -128,8 +128,10 @@ fun NoteEditorScreen(
 
     val saveAndNavigateBack = {
         controller.flushContent { payload ->
-            viewModel.persistImmediately(payload)
-            onNavigateBack()
+            viewModel.persistImmediately(
+                flushedPayload = payload,
+                onSaved = onNavigateBack,
+            )
         }
     }
 

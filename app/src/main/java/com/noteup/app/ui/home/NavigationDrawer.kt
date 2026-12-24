@@ -121,7 +121,7 @@ fun NoteUpDrawerContent(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "v1.0.6",
+                    text = "v1.0.7",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 3.dp),

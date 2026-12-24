@@ -123,4 +123,86 @@ class NoteUpRepositoryTest {
         assertTrue(imageStorage.resolveImageFile(imported.fileName).length() > 0L)
         assertEquals(1, db.noteImageDao().getImagesForNote(note.id).size)
     }
+
+    @Test
+    fun hashPrefixedTagSearchAndFavoritesAndMoveFolderWork() = runTest {
+        val folderA = repo.createFolder("Recipes")
+        val folderB = repo.createFolder("Favorites Bin")
+        val note = repo.createNote(folderId = folderA.id, title = "Pasta Carbonara")
+        val tag = repo.createOrGetTag("italian")
+        repo.addTagToNote(note.id, tag.id)
+
+        // Searching with leading '#' must still match tag name
+        val hashMatches = repo.searchActiveNotes("#ital").first()
+        assertEquals(1, hashMatches.size)
+        assertEquals(note.id, hashMatches.first().note.id)
+
+        // Favorites toggle
+        repo.toggleFavorite(note.id)
+        assertEquals(1, repo.observeFavoriteNotes().first().size)
+        repo.toggleFavorite(note.id)
+        assertTrue(repo.observeFavoriteNotes().first().isEmpty())
+
+        // Move folder
+        repo.moveNoteToFolder(note.id, folderB.id)
+        assertTrue(repo.observeNotesInFolder(folderA.id).first().isEmpty())
+        assertEquals(1, repo.observeNotesInFolder(folderB.id).first().size)
+    }
+
+    @Test
+    fun titleOnlyEditPreservesMultipleImagesAndUndoRestoresImageRecord() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val srcFile = java.io.File(context.cacheDir, "multi_img.png")
+        val bmp = android.graphics.Bitmap.createBitmap(120, 80, android.graphics.Bitmap.Config.ARGB_8888)
+        java.io.FileOutputStream(srcFile).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+
+        val note = repo.createNote(title = "Gallery Note")
+        val img1 = repo.importImageForNote(note.id, android.net.Uri.fromFile(srcFile))
+        val img2 = repo.importImageForNote(note.id, android.net.Uri.fromFile(srcFile))
+        repo.saveNoteContent(
+            noteId = note.id,
+            title = "Gallery Note",
+            contentJson = """{"type":"doc","content":[]}""",
+            plainText = "Two photos",
+            activeImageIds = listOf(img1.id, img2.id),
+        )
+
+        // Title-only edit must preserve BOTH image records & previewImageId
+        repo.updateNoteTitle(note.id, "Renamed Gallery Note")
+        assertEquals(2, db.noteImageDao().getImagesForNote(note.id).size)
+        assertEquals(img1.id, repo.getNoteById(note.id)?.previewImageId)
+
+        // Simulate deleting img2 in editor, then immediately undoing back to [img1, img2]
+        repo.saveNoteContent(note.id, "Renamed Gallery Note", "{}", "One photo", listOf(img1.id))
+        assertEquals(1, db.noteImageDao().getImagesForNote(note.id).size)
+        repo.saveNoteContent(note.id, "Renamed Gallery Note", "{}", "Two photos", listOf(img1.id, img2.id))
+        assertEquals(2, db.noteImageDao().getImagesForNote(note.id).size)
+
+        // Orphan cleanup must keep both files intact
+        repo.cleanupOrphanImages()
+        assertTrue(imageStorage.resolveImageFile(img1.fileName).exists())
+        assertTrue(imageStorage.resolveImageFile(img2.fileName).exists())
+    }
+
+    @Test
+    fun hardDeleteTrashedFolderCleansUpItsTrashedNotesAndOrphanImages() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val srcFile = java.io.File(context.cacheDir, "trash_img.png")
+        val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        java.io.FileOutputStream(srcFile).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+
+        val folder = repo.createFolder("Archive")
+        val note = repo.createNote(folderId = folder.id, title = "Old Photo")
+        val img = repo.importImageForNote(note.id, android.net.Uri.fromFile(srcFile))
+        repo.saveNoteContent(note.id, "Old Photo", "{}", "", listOf(img.id))
+
+        repo.softDeleteFolder(folder.id, nowMillis = 1_000L)
+        repo.hardDeleteFolder(folder.id)
+
+        assertNull(repo.getNoteById(note.id))
+        assertTrue(repo.observeTrashedFolders().first().isEmpty())
+        assertTrue(!imageStorage.resolveImageFile(img.fileName).exists())
+    }
 }

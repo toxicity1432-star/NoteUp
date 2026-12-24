@@ -165,8 +165,9 @@ body {
   height: 0;
 }
 
-/* Highlight marks */
+/* Highlight marks (dark ink keeps pastel highlights crisp in both Light & Dark mode) */
 .ProseMirror mark {
+  color: #1a1c1e;
   border-radius: 3px;
   padding: 0.05em 0.12em;
 }

@@ -13,6 +13,7 @@ import com.noteup.app.data.repository.NoteUpRepository
 import com.noteup.app.editor.DocumentUpdatePayload
 import com.noteup.app.editor.SelectionState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class NoteEditorViewModel(
@@ -87,30 +89,39 @@ class NoteEditorViewModel(
         _selectionState.value = state
     }
 
-    fun persistImmediately(flushedPayload: DocumentUpdatePayload? = null) {
+    fun persistImmediately(
+        flushedPayload: DocumentUpdatePayload? = null,
+        onSaved: (() -> Unit)? = null,
+    ) {
+        titleSaveJob?.cancel()
         if (flushedPayload != null) {
             latestPayload = flushedPayload
         }
         viewModelScope.launch {
-            persistLatest()
+            withContext(NonCancellable) {
+                persistLatest()
+            }
+            onSaved?.invoke()
         }
     }
 
     private suspend fun persistLatest() {
-        val current = repository.getNoteById(noteId) ?: return
         val payload = latestPayload
-        val contentJson = payload?.contentJson ?: current.contentJson
-        val plainText = payload?.plainText ?: current.plainText
-        val imageIds = payload?.imageIds
-            ?: current.previewImageId?.let { listOf(it) }.orEmpty()
-
-        repository.saveNoteContent(
-            noteId = noteId,
-            title = _title.value.trim(),
-            contentJson = contentJson,
-            plainText = plainText,
-            activeImageIds = imageIds,
-        )
+        if (payload == null) {
+            // Only the title changed; update title without touching previewImageId or note_images
+            repository.updateNoteTitle(
+                noteId = noteId,
+                title = _title.value.trim(),
+            )
+        } else {
+            repository.saveNoteContent(
+                noteId = noteId,
+                title = _title.value.trim(),
+                contentJson = payload.contentJson,
+                plainText = payload.plainText,
+                activeImageIds = payload.imageIds,
+            )
+        }
     }
 
     fun importImage(
