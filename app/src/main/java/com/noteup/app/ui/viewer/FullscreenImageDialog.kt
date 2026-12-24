@@ -1,6 +1,8 @@
 package com.noteup.app.ui.viewer
 
+import android.graphics.BitmapFactory
 import android.os.SystemClock
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -19,12 +22,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -32,7 +38,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 
@@ -45,6 +52,14 @@ fun FullscreenImageDialog(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var dismissDragY by remember { mutableFloatStateOf(0f) }
+
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = imageFile.absolutePath) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                BitmapFactory.decodeFile(imageFile.absolutePath)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
 
     val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
     val backdropAlpha = (0.94f * (1f - (abs(dismissDragY) / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.7f)))
@@ -65,13 +80,14 @@ fun FullscreenImageDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = backdropAlpha))
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = {
-                            if (scale <= 1.01f && SystemClock.elapsedRealtime() - openedAt > 350L) {
+                            if (scale <= 1.01f && SystemClock.elapsedRealtime() - openedAt > 500L) {
                                 onDismiss()
                             }
                         },
@@ -106,20 +122,25 @@ fun FullscreenImageDialog(
                     }
                 },
         ) {
-            AsyncImage(
-                model = imageFile,
-                contentDescription = "Fullscreen image preview",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offset.x,
-                        translationY = offset.y + dismissDragY,
-                    )
-                    .transformable(state = transformableState),
-            )
+            val bitmap = imageBitmap
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = "Fullscreen image preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y + dismissDragY,
+                        )
+                        .transformable(state = transformableState),
+                )
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
 
             IconButton(
                 onClick = onDismiss,

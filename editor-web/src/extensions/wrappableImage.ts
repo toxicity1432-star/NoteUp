@@ -385,58 +385,37 @@ export const WrappableImage = Node.create({
       }
 
       // ================================================================
-      // 2. Single-Tap Toggle, Quick Double-Tap Preview & Drag-to-Snap
+      // 2. Single-Tap Toggle, Hold-Without-Drag Preview (450ms) & Drag-to-Snap
       // ================================================================
       const TAP_SLOP_PX = 24;
+      const HOLD_MOVE_SLOP_PX = 18;
       const DRAG_SLOP_PX = 18;
-      const DOUBLE_TAP_GAP_MS = 450;
-      const DOUBLE_TAP_MAX_DIST_PX = 96;
-      const LONG_PRESS_MS = 280;
+      const HOLD_PREVIEW_MS = 380;
 
-      let longPressTimer: number | null = null;
-      let pendingDeselectTimer: number | null = null;
-      let lastTapUpAt = 0;
-      let lastTapX = 0;
-      let lastTapY = 0;
+      let holdPreviewTimer: number | null = null;
       let lastPreviewAt = 0;
-
-      const cancelPendingDeselect = () => {
-        if (pendingDeselectTimer !== null) {
-          window.clearTimeout(pendingDeselectTimer);
-          pendingDeselectTimer = null;
-        }
-      };
 
       const triggerFullscreenPreview = () => {
         const now = Date.now();
-        if (now - lastPreviewAt < 400) return;
+        if (now - lastPreviewAt < 500) return;
         lastPreviewAt = now;
-        cancelPendingDeselect();
-        lastTapUpAt = 0;
         postImagePreview(
           String(currentNode.attrs.imageId ?? ''),
           String(currentNode.attrs.src ?? '')
         );
       };
 
-      // Native dblclick fallback in case WebView gesture classifier emits dblclick directly
-      frame.addEventListener('dblclick', (e) => {
-        const target = e.target as HTMLElement | null;
-        if (target?.closest('button, .resize-handle')) return;
+      // Prevent native WebView context menu when holding an image
+      frame.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        triggerFullscreenPreview();
       });
 
       frame.addEventListener('pointerdown', (startEvent) => {
-        if (startEvent.button !== 0) return;
+        if (startEvent.pointerType === 'mouse' && startEvent.button !== 0) return;
         const target = startEvent.target as HTMLElement | null;
         if (target?.closest('button, .resize-handle')) return;
 
-        // Cancel any pending deselect as soon as a second finger touch begins
-        cancelPendingDeselect();
-
-        const downAt = Date.now();
         const alreadySelected = wrapper.classList.contains('is-selected');
         const pointerId = startEvent.pointerId;
         const startX = startEvent.clientX;
@@ -445,13 +424,8 @@ export const WrappableImage = Node.create({
         const offsetX = startX - startRect.left;
         const offsetY = startY - startRect.top;
 
-        // Check double-tap gap from previous tap lift to THIS tap down
-        const isSecondTapCandidate =
-          lastTapUpAt > 0 &&
-          downAt - lastTapUpAt <= DOUBLE_TAP_GAP_MS &&
-          Math.hypot(startX - lastTapX, startY - lastTapY) <= DOUBLE_TAP_MAX_DIST_PX;
-
         let isDragging = false;
+        let holdPreviewTriggered = false;
         let currentSnapWrap: WrapMode = (currentNode.attrs.wrap as WrapMode) || 'center';
         let currentTargetBlockIndex = 0;
 
@@ -460,6 +434,13 @@ export const WrappableImage = Node.create({
         const dragGhost = document.getElementById('drag-ghost');
         const editorEl = editor.view.dom as HTMLElement;
 
+        const clearHoldTimer = () => {
+          if (holdPreviewTimer !== null) {
+            window.clearTimeout(holdPreviewTimer);
+            holdPreviewTimer = null;
+          }
+        };
+
         const preventTouchScroll = (touchEvent: TouchEvent) => {
           if (isDragging) {
             touchEvent.preventDefault();
@@ -467,10 +448,9 @@ export const WrappableImage = Node.create({
         };
 
         const beginDrag = (clientX: number, clientY: number) => {
-          if (isDragging) return;
+          if (isDragging || holdPreviewTriggered) return;
           isDragging = true;
-          cancelPendingDeselect();
-          lastTapUpAt = 0;
+          clearHoldTimer();
           selectThisNode();
           wrapper.classList.add('is-dragging');
 
@@ -533,19 +513,27 @@ export const WrappableImage = Node.create({
           }
         };
 
-        const clearTimers = () => {
-          if (longPressTimer !== null) {
-            window.clearTimeout(longPressTimer);
-            longPressTimer = null;
-          }
+        const cleanup = () => {
+          clearHoldTimer();
+          document.removeEventListener('touchmove', preventTouchScroll);
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onCancel);
+          wrapper.classList.remove('is-dragging');
+          if (dropGuide) dropGuide.hidden = true;
+          if (dragGhost) dragGhost.hidden = true;
         };
 
-        // Allow long-press on unselected image to pick it up immediately
-        if (!alreadySelected && !isSecondTapCandidate) {
-          longPressTimer = window.setTimeout(() => {
-            beginDrag(startX, startY);
-          }, LONG_PRESS_MS);
-        }
+        // Hold still without dragging for 450ms -> open fullscreen image preview
+        clearHoldTimer();
+        holdPreviewTimer = window.setTimeout(() => {
+          holdPreviewTimer = null;
+          if (!isDragging) {
+            holdPreviewTriggered = true;
+            cleanup();
+            triggerFullscreenPreview();
+          }
+        }, HOLD_PREVIEW_MS);
 
         const onMove = (moveEvent: PointerEvent) => {
           if (moveEvent.pointerId !== pointerId) return;
@@ -553,13 +541,15 @@ export const WrappableImage = Node.create({
           const dy = moveEvent.clientY - startY;
           const dist = Math.hypot(dx, dy);
 
+          if (dist > HOLD_MOVE_SLOP_PX) {
+            clearHoldTimer();
+          }
+
           if (!isDragging) {
             if (alreadySelected && dist > DRAG_SLOP_PX) {
-              clearTimers();
               beginDrag(moveEvent.clientX, moveEvent.clientY);
             } else if (!alreadySelected && dist > TAP_SLOP_PX) {
-              // User is scrolling the note — cancel long press and let native scroll proceed
-              clearTimers();
+              // User is scrolling the note — cancel hold timer and let native scroll proceed
               cleanup();
               return;
             }
@@ -571,22 +561,16 @@ export const WrappableImage = Node.create({
           }
         };
 
-        const cleanup = () => {
-          clearTimers();
-          document.removeEventListener('touchmove', preventTouchScroll);
-          document.removeEventListener('pointermove', onMove);
-          document.removeEventListener('pointerup', onUp);
-          document.removeEventListener('pointercancel', onCancel);
-          wrapper.classList.remove('is-dragging');
-          if (dropGuide) dropGuide.hidden = true;
-          if (dragGhost) dragGhost.hidden = true;
-        };
-
         const onUp = (upEvent: PointerEvent) => {
           if (upEvent.pointerId !== pointerId) return;
           const movedDist = Math.hypot(upEvent.clientX - startX, upEvent.clientY - startY);
           const wasDragging = isDragging;
+          const didTriggerPreview = holdPreviewTriggered;
           cleanup();
+
+          if (didTriggerPreview) {
+            return;
+          }
 
           if (wasDragging) {
             const pos = typeof getPos === 'function' ? getPos() : null;
@@ -604,22 +588,11 @@ export const WrappableImage = Node.create({
               announceToScreenReader(`Image moved to ${wrapModeLabel(currentSnapWrap)}`);
             }
           } else if (movedDist <= TAP_SLOP_PX) {
-            if (isSecondTapCandidate) {
-              triggerFullscreenPreview();
+            // Instant single-tap selection toggle
+            if (!alreadySelected) {
+              selectThisNode();
             } else {
-              lastTapUpAt = Date.now();
-              lastTapX = upEvent.clientX;
-              lastTapY = upEvent.clientY;
-              if (!alreadySelected) {
-                selectThisNode();
-              } else {
-                // Wait for possible second tap before toggling selection off
-                cancelPendingDeselect();
-                pendingDeselectTimer = window.setTimeout(() => {
-                  pendingDeselectTimer = null;
-                  deselectThisNode();
-                }, DOUBLE_TAP_GAP_MS);
-              }
+              deselectThisNode();
             }
           }
         };
@@ -666,10 +639,9 @@ export const WrappableImage = Node.create({
           );
         },
         destroy() {
-          if (longPressTimer !== null) {
-            window.clearTimeout(longPressTimer);
+          if (holdPreviewTimer !== null) {
+            window.clearTimeout(holdPreviewTimer);
           }
-          cancelPendingDeselect();
         },
       };
     };
