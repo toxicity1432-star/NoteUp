@@ -286,7 +286,11 @@ export const WrappableImage = Node.create({
         wrapper.classList.remove('is-selected');
       };
 
-      // Delete button (isolate touch/pointer/mouse events from frame and ProseMirror)
+      // Track recent touch timestamp to ignore synthetic mouse events fired after touch on Android WebView
+      let lastTouchTime = 0;
+      const isSyntheticMouse = () => Date.now() - lastTouchTime < 700;
+
+      // Delete button (direct touch + click, completely isolated from frame and ProseMirror)
       let isDeleted = false;
       const handleDelete = (e: Event) => {
         e.preventDefault();
@@ -302,94 +306,136 @@ export const WrappableImage = Node.create({
         }
       };
 
-      deleteBtn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-      });
       deleteBtn.addEventListener('touchstart', (e) => {
+        lastTouchTime = Date.now();
+        e.stopPropagation();
+      }, { passive: true });
+      deleteBtn.addEventListener('touchend', (e) => {
+        lastTouchTime = Date.now();
+        handleDelete(e);
+      });
+      deleteBtn.addEventListener('mousedown', (e) => {
+        if (isSyntheticMouse()) return;
         e.stopPropagation();
       });
-      deleteBtn.addEventListener('pointerup', handleDelete);
       deleteBtn.addEventListener('click', handleDelete);
 
       // ================================================================
-      // 1. Aspect-locked Corner Resize
+      // 1. Aspect-locked Corner Resize (direct Touch + Mouse)
       // ================================================================
-      for (const handle of handleEls) {
-        handle.addEventListener('touchstart', (e) => {
-          e.stopPropagation();
-        }, { passive: true });
+      const startCornerResize = (
+        corner: 'nw' | 'ne' | 'sw' | 'se',
+        startX: number,
+        isTouch: boolean,
+        touchId: number | null
+      ) => {
+        const editorEl = editor.view.dom as HTMLElement;
+        const editorWidth = Math.max(editorEl.clientWidth, 1);
+        const startWidthPx = wrapper.getBoundingClientRect().width;
+        const wrap = (currentNode.attrs.wrap as WrapMode) || 'center';
+        let latestWidthPercent = clampWidthPercent((startWidthPx / editorWidth) * 100, wrap);
+        let hasMoved = false;
 
-        handle.addEventListener('pointerdown', (startEvent) => {
-          if (startEvent.button !== 0) return;
-          startEvent.preventDefault();
-          startEvent.stopPropagation();
+        const isLeftHandle = corner === 'nw' || corner === 'sw';
+        const centerMultiplier = wrap === 'center' ? 2 : 1;
 
-          try {
-            handle.setPointerCapture(startEvent.pointerId);
-          } catch {
-            // Pointer capture optional
+        const applyMove = (clientX: number) => {
+          hasMoved = true;
+          const rawDeltaX = clientX - startX;
+          const signedDelta = isLeftHandle ? -rawDeltaX : rawDeltaX;
+          const nextWidthPx = startWidthPx + signedDelta * centerMultiplier;
+          latestWidthPercent = clampWidthPercent((nextWidthPx / editorWidth) * 100, wrap);
+          wrapper.style.width = `${latestWidthPercent}%`;
+        };
+
+        const commitResize = () => {
+          if (isTouch) {
+            document.removeEventListener('touchmove', onTouchMove);
+            document.removeEventListener('touchend', onTouchEnd);
+            document.removeEventListener('touchcancel', onTouchEnd);
+          } else {
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
           }
+          if (!hasMoved) return;
+          const pos = typeof getPos === 'function' ? getPos() : null;
+          if (typeof pos === 'number') {
+            editor.view.dispatch(
+              editor.state.tr.setNodeMarkup(pos, undefined, {
+                ...currentNode.attrs,
+                widthPercent: latestWidthPercent,
+              })
+            );
+            announceToScreenReader(`Image resized to ${latestWidthPercent} percent width`);
+          }
+        };
 
-          const corner = handle.dataset.corner as 'nw' | 'ne' | 'sw' | 'se';
-          const editorEl = editor.view.dom as HTMLElement;
-          const editorWidth = Math.max(editorEl.clientWidth, 1);
-          const startX = startEvent.clientX;
-          const startWidthPx = wrapper.getBoundingClientRect().width;
-          const wrap = (currentNode.attrs.wrap as WrapMode) || 'center';
-          let latestWidthPercent = clampWidthPercent((startWidthPx / editorWidth) * 100, wrap);
-          let hasMoved = false;
+        const findTouch = (list: TouchList): Touch | null => {
+          for (let i = 0; i < list.length; i++) {
+            if (list[i].identifier === touchId) return list[i];
+          }
+          return null;
+        };
 
-          const isLeftHandle = corner === 'nw' || corner === 'sw';
-          const centerMultiplier = wrap === 'center' ? 2 : 1;
+        const onTouchMove = (e: TouchEvent) => {
+          const t = findTouch(e.touches) ?? findTouch(e.changedTouches);
+          if (!t) return;
+          e.preventDefault();
+          applyMove(t.clientX);
+        };
 
-          const preventTouchScroll = (touchEvent: TouchEvent) => {
-            touchEvent.preventDefault();
-          };
+        const onTouchEnd = (e: TouchEvent) => {
+          if (touchId !== null && !findTouch(e.changedTouches)) return;
+          lastTouchTime = Date.now();
+          commitResize();
+        };
 
-          const onMove = (moveEvent: PointerEvent) => {
-            if (moveEvent.pointerId !== startEvent.pointerId) return;
-            moveEvent.preventDefault();
-            hasMoved = true;
-            const rawDeltaX = moveEvent.clientX - startX;
-            const signedDelta = isLeftHandle ? -rawDeltaX : rawDeltaX;
-            const nextWidthPx = startWidthPx + signedDelta * centerMultiplier;
-            latestWidthPercent = clampWidthPercent((nextWidthPx / editorWidth) * 100, wrap);
-            wrapper.style.width = `${latestWidthPercent}%`;
-          };
+        const onMouseMove = (e: MouseEvent) => {
+          e.preventDefault();
+          applyMove(e.clientX);
+        };
 
-          const finishResize = (endEvent: PointerEvent) => {
-            if (endEvent.pointerId !== startEvent.pointerId) return;
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', finishResize);
-            document.removeEventListener('pointercancel', finishResize);
-            document.removeEventListener('touchmove', preventTouchScroll);
+        const onMouseUp = () => {
+          commitResize();
+        };
 
-            if (!hasMoved) return;
-            const pos = typeof getPos === 'function' ? getPos() : null;
-            if (typeof pos === 'number') {
-              editor.view.dispatch(
-                editor.state.tr.setNodeMarkup(pos, undefined, {
-                  ...currentNode.attrs,
-                  widthPercent: latestWidthPercent,
-                })
-              );
-              announceToScreenReader(`Image resized to ${latestWidthPercent} percent width`);
-            }
-          };
+        if (isTouch) {
+          document.addEventListener('touchmove', onTouchMove, { passive: false });
+          document.addEventListener('touchend', onTouchEnd);
+          document.addEventListener('touchcancel', onTouchEnd);
+        } else {
+          document.addEventListener('mousemove', onMouseMove);
+          document.addEventListener('mouseup', onMouseUp);
+        }
+      };
 
-          document.addEventListener('touchmove', preventTouchScroll, { passive: false });
-          document.addEventListener('pointermove', onMove, { passive: false });
-          document.addEventListener('pointerup', finishResize);
-          document.addEventListener('pointercancel', finishResize);
+      for (const handle of handleEls) {
+        const corner = handle.dataset.corner as 'nw' | 'ne' | 'sw' | 'se';
+
+        handle.addEventListener('touchstart', (e) => {
+          if (e.touches.length !== 1) return;
+          lastTouchTime = Date.now();
+          e.preventDefault();
+          e.stopPropagation();
+          const t = e.touches[0];
+          startCornerResize(corner, t.clientX, true, t.identifier);
+        }, { passive: false });
+
+        handle.addEventListener('mousedown', (e) => {
+          if (isSyntheticMouse() || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          startCornerResize(corner, e.clientX, false, null);
         });
       }
 
       // ================================================================
-      // 2. Single-Tap Toggle, Hold-Without-Drag Preview (450ms) & Drag-to-Snap
+      // 2. Single-Tap Toggle, Hold-Without-Drag Preview (380ms) & Drag-to-Snap
+      //    Built directly on touchstart/touchmove/touchend (+ mouse fallback)
       // ================================================================
       const TAP_SLOP_PX = 24;
       const HOLD_MOVE_SLOP_PX = 18;
-      const DRAG_SLOP_PX = 18;
+      const DRAG_SLOP_PX = 16;
       const HOLD_PREVIEW_MS = 380;
 
       let holdPreviewTimer: number | null = null;
@@ -405,21 +451,18 @@ export const WrappableImage = Node.create({
         );
       };
 
-      // Prevent native WebView context menu when holding an image
       frame.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
       });
 
-      frame.addEventListener('pointerdown', (startEvent) => {
-        if (startEvent.pointerType === 'mouse' && startEvent.button !== 0) return;
-        const target = startEvent.target as HTMLElement | null;
-        if (target?.closest('button, .resize-handle')) return;
-
+      const startFrameInteraction = (
+        startX: number,
+        startY: number,
+        isTouch: boolean,
+        touchId: number | null
+      ) => {
         const alreadySelected = wrapper.classList.contains('is-selected');
-        const pointerId = startEvent.pointerId;
-        const startX = startEvent.clientX;
-        const startY = startEvent.clientY;
         const startRect = frame.getBoundingClientRect();
         const offsetX = startX - startRect.left;
         const offsetY = startY - startRect.top;
@@ -439,12 +482,7 @@ export const WrappableImage = Node.create({
             window.clearTimeout(holdPreviewTimer);
             holdPreviewTimer = null;
           }
-        };
-
-        const preventTouchScroll = (touchEvent: TouchEvent) => {
-          if (isDragging) {
-            touchEvent.preventDefault();
-          }
+          wrapper.classList.remove('is-holding');
         };
 
         const beginDrag = (clientX: number, clientY: number) => {
@@ -515,17 +553,22 @@ export const WrappableImage = Node.create({
 
         const cleanup = () => {
           clearHoldTimer();
-          document.removeEventListener('touchmove', preventTouchScroll);
-          document.removeEventListener('pointermove', onMove);
-          document.removeEventListener('pointerup', onUp);
-          document.removeEventListener('pointercancel', onCancel);
+          if (isTouch) {
+            document.removeEventListener('touchmove', onTouchMove);
+            document.removeEventListener('touchend', onTouchEnd);
+            document.removeEventListener('touchcancel', onTouchCancel);
+          } else {
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+          }
           wrapper.classList.remove('is-dragging');
           if (dropGuide) dropGuide.hidden = true;
           if (dragGhost) dragGhost.hidden = true;
         };
 
-        // Hold still without dragging for 450ms -> open fullscreen image preview
+        // Hold still without dragging for 380ms -> open fullscreen image preview
         clearHoldTimer();
+        wrapper.classList.add('is-holding');
         holdPreviewTimer = window.setTimeout(() => {
           holdPreviewTimer = null;
           if (!isDragging) {
@@ -535,11 +578,8 @@ export const WrappableImage = Node.create({
           }
         }, HOLD_PREVIEW_MS);
 
-        const onMove = (moveEvent: PointerEvent) => {
-          if (moveEvent.pointerId !== pointerId) return;
-          const dx = moveEvent.clientX - startX;
-          const dy = moveEvent.clientY - startY;
-          const dist = Math.hypot(dx, dy);
+        const handleMove = (clientX: number, clientY: number, event: Event) => {
+          const dist = Math.hypot(clientX - startX, clientY - startY);
 
           if (dist > HOLD_MOVE_SLOP_PX) {
             clearHoldTimer();
@@ -547,7 +587,7 @@ export const WrappableImage = Node.create({
 
           if (!isDragging) {
             if (alreadySelected && dist > DRAG_SLOP_PX) {
-              beginDrag(moveEvent.clientX, moveEvent.clientY);
+              beginDrag(clientX, clientY);
             } else if (!alreadySelected && dist > TAP_SLOP_PX) {
               // User is scrolling the note — cancel hold timer and let native scroll proceed
               cleanup();
@@ -556,21 +596,18 @@ export const WrappableImage = Node.create({
           }
 
           if (isDragging) {
-            moveEvent.preventDefault();
-            updateDropPreview(moveEvent.clientX, moveEvent.clientY);
+            event.preventDefault();
+            updateDropPreview(clientX, clientY);
           }
         };
 
-        const onUp = (upEvent: PointerEvent) => {
-          if (upEvent.pointerId !== pointerId) return;
-          const movedDist = Math.hypot(upEvent.clientX - startX, upEvent.clientY - startY);
+        const handleEnd = (clientX: number, clientY: number) => {
+          const movedDist = Math.hypot(clientX - startX, clientY - startY);
           const wasDragging = isDragging;
           const didTriggerPreview = holdPreviewTriggered;
           cleanup();
 
-          if (didTriggerPreview) {
-            return;
-          }
+          if (didTriggerPreview) return;
 
           if (wasDragging) {
             const pos = typeof getPos === 'function' ? getPos() : null;
@@ -588,7 +625,6 @@ export const WrappableImage = Node.create({
               announceToScreenReader(`Image moved to ${wrapModeLabel(currentSnapWrap)}`);
             }
           } else if (movedDist <= TAP_SLOP_PX) {
-            // Instant single-tap selection toggle
             if (!alreadySelected) {
               selectThisNode();
             } else {
@@ -597,15 +633,64 @@ export const WrappableImage = Node.create({
           }
         };
 
-        const onCancel = (cancelEvent: PointerEvent) => {
-          if (cancelEvent.pointerId !== pointerId) return;
+        const findTouch = (list: TouchList): Touch | null => {
+          for (let i = 0; i < list.length; i++) {
+            if (list[i].identifier === touchId) return list[i];
+          }
+          return null;
+        };
+
+        const onTouchMove = (e: TouchEvent) => {
+          const t = findTouch(e.touches) ?? findTouch(e.changedTouches);
+          if (!t) return;
+          handleMove(t.clientX, t.clientY, e);
+        };
+
+        const onTouchEnd = (e: TouchEvent) => {
+          const t = findTouch(e.changedTouches);
+          if (!t) return;
+          lastTouchTime = Date.now();
+          handleEnd(t.clientX, t.clientY);
+        };
+
+        const onTouchCancel = (e: TouchEvent) => {
+          if (touchId !== null && !findTouch(e.changedTouches)) return;
+          lastTouchTime = Date.now();
           cleanup();
         };
 
-        document.addEventListener('touchmove', preventTouchScroll, { passive: false });
-        document.addEventListener('pointermove', onMove, { passive: false });
-        document.addEventListener('pointerup', onUp);
-        document.addEventListener('pointercancel', onCancel);
+        const onMouseMove = (e: MouseEvent) => {
+          handleMove(e.clientX, e.clientY, e);
+        };
+
+        const onMouseUp = (e: MouseEvent) => {
+          handleEnd(e.clientX, e.clientY);
+        };
+
+        if (isTouch) {
+          document.addEventListener('touchmove', onTouchMove, { passive: false });
+          document.addEventListener('touchend', onTouchEnd);
+          document.addEventListener('touchcancel', onTouchCancel);
+        } else {
+          document.addEventListener('mousemove', onMouseMove);
+          document.addEventListener('mouseup', onMouseUp);
+        }
+      };
+
+      frame.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, .resize-handle')) return;
+        lastTouchTime = Date.now();
+        const t = e.touches[0];
+        startFrameInteraction(t.clientX, t.clientY, true, t.identifier);
+      }, { passive: true });
+
+      frame.addEventListener('mousedown', (e) => {
+        if (isSyntheticMouse() || e.button !== 0) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, .resize-handle')) return;
+        startFrameInteraction(e.clientX, e.clientY, false, null);
       });
 
       return {
@@ -623,11 +708,9 @@ export const WrappableImage = Node.create({
           wrapper.classList.remove('is-selected');
         },
         ignoreMutation() {
-          // Prevent ProseMirror from interrupting live DOM width/class updates during resize & drag
           return true;
         },
         stopEvent(event) {
-          // Isolate all touch/pointer/mouse events inside the image so ProseMirror never steals gestures
           const t = event.type;
           return (
             t.startsWith('pointer') ||

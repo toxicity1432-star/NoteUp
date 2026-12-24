@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -162,6 +163,25 @@ fun NoteEditorScreen(
                     }
                 },
                 actions = {
+                    val selectedImgId = selectionState.selectedImageId
+                    if (!selectedImgId.isNullOrBlank()) {
+                        IconButton(
+                            onClick = {
+                                val file = viewModel.resolveImageFile(selectedImgId)
+                                if (file.exists()) {
+                                    fullscreenImageFile = file
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("Image file not found") }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                Icons.Outlined.OpenInFull,
+                                contentDescription = "Preview selected image",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                     val isFav = noteWithTags?.note?.isFavorite == true
                     IconButton(onClick = viewModel::toggleFavorite) {
                         Icon(

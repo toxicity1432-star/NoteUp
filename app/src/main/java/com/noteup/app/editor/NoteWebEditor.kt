@@ -234,6 +234,7 @@ fun NoteWebEditor(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.setSupportZoom(false)
+                settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
                 isVerticalScrollBarEnabled = true
 
                 webViewClient = object : WebViewClient() {

@@ -207,6 +207,11 @@ body {
   opacity: 0.35;
 }
 
+.wrappable-image-node.is-holding .wrappable-image-frame {
+  transform: scale(0.975);
+  transition: transform 180ms ease;
+}
+
 .wrappable-image-frame {
   position: relative;
   width: 100%;
