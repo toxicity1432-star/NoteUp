@@ -4,17 +4,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Clean minimalist note page with wrapped image glyph -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M30,24 h40 l10,10 v50 a4,4 0 0,1 -4,4 h-46 a4,4 0 0,1 -4,-4 v-56 a4,4 0 0,1 4,-4 z" />
-    <path
-        android:fillColor="#93C5FD"
-        android:pathData="M70,24 v10 h10 z" />
-    <path
-        android:fillColor="#2563EB"
-        android:pathData="M35,38 h18 v18 h-18 z" />
-    <path
-        android:fillColor="#94A3B8"
-        android:pathData="M57,40 h17 v3 h-17 z M57,47 h17 v3 h-17 z M57,54 h13 v3 h-13 z M35,63 h39 v3 h-39 z M35,70 h31 v3 h-31 z" />
+    <!-- NoteUp Playful Lifted Rich Note mark, sized comfortably inside the 66dp adaptive safe zone -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86"
+        android:rotation="-7">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M 37,29 H 71 A 8,8 0 0 1 79,37 V 61 L 61,79 H 37 A 8,8 0 0 1 29,71 V 37 A 8,8 0 0 1 37,29 Z" />
+        <path
+            android:fillColor="#93C5FD"
+            android:pathData="M 79,61 H 68 A 7,7 0 0 0 61,68 V 79 Z" />
+        <path
+            android:fillColor="#FBBF24"
+            android:pathData="M 38.9,38 H 48.1 A 3.4,3.4 0 0 1 51.5,41.4 V 50.6 A 3.4,3.4 0 0 1 48.1,54 H 38.9 A 3.4,3.4 0 0 1 35.5,50.6 V 41.4 A 3.4,3.4 0 0 1 38.9,38 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M 37.8,51.6 L 41.0,47.0 L 43.2,49.8 L 46.2,45.2 L 49.4,51.6 Z" />
+        <path
+            android:fillColor="#1A56DB"
+            android:pathData="M 57.1,40.4 H 71.3 A 1.9,1.9 0 0 1 71.3,44.2 H 57.1 A 1.9,1.9 0 0 1 57.1,40.4 Z" />
+        <path
+            android:fillColor="#1A56DB"
+            android:pathData="M 57.1,47.4 H 66.5 A 1.9,1.9 0 0 1 66.5,51.2 H 57.1 A 1.9,1.9 0 0 1 57.1,47.4 Z" />
+    </group>
 </vector>
