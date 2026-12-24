@@ -281,10 +281,15 @@ fun NoteEditorScreen(
                 themeTokens = editorThemeTokens,
                 onDocumentChanged = viewModel::onDocumentChanged,
                 onSelectionChanged = viewModel::onSelectionChanged,
-                onImagePreviewRequested = { imageId ->
-                    val file = viewModel.resolveImageFile(imageId)
-                    if (file.exists()) {
-                        fullscreenImageFile = file
+                onImagePreviewRequested = { imageId, src ->
+                    val byId = imageId.takeIf { it.isNotBlank() }?.let { viewModel.resolveImageFile(it) }
+                    val bySrc = src.substringAfterLast('/').takeIf { it.isNotBlank() }
+                        ?.let { viewModel.imageStorage.resolveImageFile(it) }
+                    val resolved = listOfNotNull(byId, bySrc).firstOrNull { it.exists() }
+                    if (resolved != null) {
+                        fullscreenImageFile = resolved
+                    } else {
+                        scope.launch { snackbarHostState.showSnackbar("Unable to open image preview") }
                     }
                 },
                 onImageDeleted = { /* Document update syncs image references automatically */ },

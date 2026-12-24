@@ -213,6 +213,7 @@ body {
   overflow: hidden;
   background: var(--md-surface-variant);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  touch-action: manipulation;
 }
 
 .wrappable-image-node.is-selected .wrappable-image-frame {
@@ -239,7 +240,7 @@ body {
   -webkit-user-drag: none;
 }
 
-/* Subtle overlay action buttons (Fullscreen & Delete) when selected */
+/* Minimal delete overlay button when selected */
 .wrappable-image-actions {
   position: absolute;
   top: 6px;
@@ -249,7 +250,7 @@ body {
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
-  z-index: 4;
+  z-index: 6;
 }
 
 .wrappable-image-node.is-selected .wrappable-image-actions {
@@ -261,8 +262,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border: none;
   border-radius: 999px;
   background: rgba(18, 19, 22, 0.72);
@@ -279,14 +280,14 @@ body {
 }
 
 .wrappable-image-btn--danger {
-  background: rgba(186, 26, 26, 0.85);
+  background: rgba(186, 26, 26, 0.88);
 }
 
-/* Aspect-locked corner resize handles */
+/* Aspect-locked corner resize handles (44px touch targets) */
 .resize-handle {
   position: absolute;
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -295,13 +296,13 @@ body {
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
-  z-index: 5;
+  z-index: 7;
 }
 
 .resize-handle::after {
   content: '';
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   border-radius: 999px;
   background: var(--md-primary);
   border: 2.5px solid var(--md-surface);
@@ -314,26 +315,26 @@ body {
 }
 
 .resize-handle--nw {
-  top: -11px;
-  left: -11px;
+  top: -18px;
+  left: -18px;
   cursor: nwse-resize;
 }
 
 .resize-handle--ne {
-  top: -11px;
-  right: -11px;
+  top: -18px;
+  right: -18px;
   cursor: nesw-resize;
 }
 
 .resize-handle--sw {
-  bottom: -11px;
-  left: -11px;
+  bottom: -18px;
+  left: -18px;
   cursor: nesw-resize;
 }
 
 .resize-handle--se {
-  bottom: -11px;
-  right: -11px;
+  bottom: -18px;
+  right: -18px;
   cursor: nwse-resize;
 }
 

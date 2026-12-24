@@ -2,6 +2,7 @@ package com.noteup.app.ui.viewer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
@@ -26,11 +27,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import java.io.File
+import kotlin.math.abs
 
 @Composable
 fun FullscreenImageDialog(
@@ -39,36 +42,69 @@ fun FullscreenImageDialog(
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var dismissDragY by remember { mutableFloatStateOf(0f) }
+
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+    val backdropAlpha = (0.94f * (1f - (abs(dismissDragY) / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.7f)))
 
     val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
         val nextScale = (scale * zoomChange).coerceIn(1f, 5f)
         scale = nextScale
-        offset = if (nextScale <= 1f) {
-            Offset.Zero
+        if (nextScale <= 1.01f) {
+            offset = Offset.Zero
         } else {
-            offset + panChange
+            dismissDragY = 0f
+            offset += panChange
         }
     }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.94f))
+                .background(Color.Black.copy(alpha = backdropAlpha))
                 .pointerInput(Unit) {
                     detectTapGestures(
+                        onTap = {
+                            if (scale <= 1.01f) {
+                                onDismiss()
+                            }
+                        },
                         onDoubleTap = {
-                            if (scale > 1f) {
+                            if (scale > 1.01f) {
                                 scale = 1f
                                 offset = Offset.Zero
                             } else {
+                                dismissDragY = 0f
                                 scale = 2.5f
                             }
                         },
                     )
+                }
+                .pointerInput(scale <= 1.01f) {
+                    if (scale <= 1.01f) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { _, dragAmount ->
+                                dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
+                            },
+                            onDragEnd = {
+                                if (dismissDragY >= dismissThresholdPx) {
+                                    onDismiss()
+                                } else {
+                                    dismissDragY = 0f
+                                }
+                            },
+                            onDragCancel = {
+                                dismissDragY = 0f
+                            },
+                        )
+                    }
                 },
         ) {
             AsyncImage(
@@ -81,7 +117,7 @@ fun FullscreenImageDialog(
                         scaleX = scale,
                         scaleY = scale,
                         translationX = offset.x,
-                        translationY = offset.y,
+                        translationY = offset.y + dismissDragY,
                     )
                     .transformable(state = transformableState),
             )

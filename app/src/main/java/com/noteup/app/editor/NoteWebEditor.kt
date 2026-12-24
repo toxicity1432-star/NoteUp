@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
@@ -122,7 +124,10 @@ class NoteEditorController {
     }
 }
 
-private class AndroidBridgeReceiver(
+/**
+ * Public bridge class exposed to Android WebView via `addJavascriptInterface`.
+ */
+class AndroidBridgeReceiver(
     private val mainHandler: Handler,
     private val onReady: () -> Unit,
     private val onDocumentChanged: (DocumentUpdatePayload) -> Unit,
@@ -193,11 +198,16 @@ fun NoteWebEditor(
     themeTokens: EditorThemeTokens,
     onDocumentChanged: (DocumentUpdatePayload) -> Unit,
     onSelectionChanged: (SelectionState) -> Unit,
-    onImagePreviewRequested: (imageId: String) -> Unit,
+    onImagePreviewRequested: (imageId: String, src: String) -> Unit,
     onImageDeleted: (imageId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val latestTheme by rememberUpdatedState(themeTokens)
+    val latestOnDocumentChanged by rememberUpdatedState(onDocumentChanged)
+    val latestOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
+    val latestOnImagePreviewRequested by rememberUpdatedState(onImagePreviewRequested)
+    val latestOnImageDeleted by rememberUpdatedState(onImageDeleted)
 
     LaunchedEffect(themeTokens) {
         controller.applyTheme(themeTokens)
@@ -237,12 +247,14 @@ fun NoteWebEditor(
                     mainHandler = mainHandler,
                     onReady = {
                         controller.markReady()
-                        controller.applyTheme(themeTokens)
+                        controller.applyTheme(latestTheme)
                     },
-                    onDocumentChanged = onDocumentChanged,
-                    onSelectionChanged = onSelectionChanged,
-                    onImagePreviewRequested = { imageId, _ -> onImagePreviewRequested(imageId) },
-                    onImageDeleted = onImageDeleted,
+                    onDocumentChanged = { latestOnDocumentChanged(it) },
+                    onSelectionChanged = { latestOnSelectionChanged(it) },
+                    onImagePreviewRequested = { imageId, src ->
+                        latestOnImagePreviewRequested(imageId, src)
+                    },
+                    onImageDeleted = { latestOnImageDeleted(it) },
                 )
                 addJavascriptInterface(bridge, "NoteUpAndroid")
                 controller.attach(this)
