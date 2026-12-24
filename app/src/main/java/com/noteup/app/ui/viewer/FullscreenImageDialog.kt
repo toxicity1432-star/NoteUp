@@ -48,6 +48,22 @@ fun FullscreenImageDialog(
     imageFile: File,
     onDismiss: () -> Unit,
 ) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        FullscreenImageContent(
+            imageFile = imageFile,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+internal fun FullscreenImageContent(
+    imageFile: File,
+    onDismiss: () -> Unit,
+) {
     val openedAt = remember { SystemClock.elapsedRealtime() }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -75,86 +91,81 @@ fun FullscreenImageDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = backdropAlpha))
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            if (scale <= 1.01f && SystemClock.elapsedRealtime() - openedAt > 500L) {
-                                onDismiss()
-                            }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = backdropAlpha))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        if (scale <= 1.01f && SystemClock.elapsedRealtime() - openedAt > 500L) {
+                            onDismiss()
+                        }
+                    },
+                    onDoubleTap = {
+                        if (scale > 1.01f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            dismissDragY = 0f
+                            scale = 2.5f
+                        }
+                    },
+                )
+            }
+            .pointerInput(scale <= 1.01f) {
+                if (scale <= 1.01f) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
                         },
-                        onDoubleTap = {
-                            if (scale > 1.01f) {
-                                scale = 1f
-                                offset = Offset.Zero
+                        onDragEnd = {
+                            if (dismissDragY >= dismissThresholdPx) {
+                                onDismiss()
                             } else {
                                 dismissDragY = 0f
-                                scale = 2.5f
                             }
+                        },
+                        onDragCancel = {
+                            dismissDragY = 0f
                         },
                     )
                 }
-                .pointerInput(scale <= 1.01f) {
-                    if (scale <= 1.01f) {
-                        detectVerticalDragGestures(
-                            onVerticalDrag = { _, dragAmount ->
-                                dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
-                            },
-                            onDragEnd = {
-                                if (dismissDragY >= dismissThresholdPx) {
-                                    onDismiss()
-                                } else {
-                                    dismissDragY = 0f
-                                }
-                            },
-                            onDragCancel = {
-                                dismissDragY = 0f
-                            },
-                        )
-                    }
-                },
-        ) {
-            val bitmap = imageBitmap
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = "Fullscreen image preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y + dismissDragY,
-                        )
-                        .transformable(state = transformableState),
-                )
-            } else {
-                CircularProgressIndicator(color = Color.White)
-            }
-
-            IconButton(
-                onClick = onDismiss,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color.Black.copy(alpha = 0.55f),
-                    contentColor = Color.White,
-                ),
+            },
+    ) {
+        val bitmap = imageBitmap
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = "Fullscreen image preview",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(16.dp),
-            ) {
-                Icon(Icons.Outlined.Close, contentDescription = "Close fullscreen preview")
-            }
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y + dismissDragY,
+                    )
+                    .transformable(state = transformableState),
+            )
+        } else {
+            CircularProgressIndicator(color = Color.White)
+        }
+
+        IconButton(
+            onClick = onDismiss,
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = Color.Black.copy(alpha = 0.55f),
+                contentColor = Color.White,
+            ),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(16.dp),
+        ) {
+            Icon(Icons.Outlined.Close, contentDescription = "Close fullscreen preview")
         }
     }
 }
