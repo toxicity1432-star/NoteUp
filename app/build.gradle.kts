@@ -64,6 +64,9 @@ android {
                 System.getProperty("noteup.screenshot.out")?.let { out ->
                     it.systemProperty("noteup.screenshot.out", out)
                 }
+                System.getProperty("noteup.screenshot.dir")?.let { dir ->
+                    it.systemProperty("noteup.screenshot.dir", dir)
+                }
             }
         }
     }

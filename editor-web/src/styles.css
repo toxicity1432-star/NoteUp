@@ -187,20 +187,20 @@ body {
 .wrappable-image-node[data-wrap='left'] {
   float: left;
   clear: left;
-  margin: 4px 16px 10px 0;
+  margin: 4px 16px 14px 0;
 }
 
 .wrappable-image-node[data-wrap='right'] {
   float: right;
   clear: right;
-  margin: 4px 0 10px 16px;
+  margin: 4px 0 14px 16px;
 }
 
 .wrappable-image-node[data-wrap='center'] {
   float: none;
   clear: both;
   display: block;
-  margin: 12px auto;
+  margin: 12px auto 16px;
 }
 
 .wrappable-image-node.is-dragging {
@@ -225,7 +225,7 @@ body {
 
 .wrappable-image-node.is-selected .wrappable-image-frame {
   outline: 2.5px solid var(--md-primary);
-  outline-offset: 2px;
+  outline-offset: 3px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
 }
 
@@ -250,8 +250,8 @@ body {
 /* Minimal delete overlay button when selected */
 .wrappable-image-actions {
   position: absolute;
-  top: 10px;
-  right: 16px;
+  top: 8px;
+  right: 8px;
   display: flex;
   gap: 6px;
   opacity: 0;
@@ -269,8 +269,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border: none;
   border-radius: 999px;
   background: rgba(18, 19, 22, 0.72);
@@ -287,7 +287,7 @@ body {
 }
 
 .wrappable-image-btn--danger {
-  background: rgba(186, 26, 26, 0.88);
+  background: rgba(186, 26, 26, 0.90);
 }
 
 /* Aspect-locked corner resize handles (44px touch targets) */
@@ -322,26 +322,26 @@ body {
 }
 
 .resize-handle--nw {
-  top: -18px;
-  left: -18px;
+  top: -19px;
+  left: -19px;
   cursor: nwse-resize;
 }
 
 .resize-handle--ne {
-  top: -18px;
-  right: -18px;
+  top: -19px;
+  right: -19px;
   cursor: nesw-resize;
 }
 
 .resize-handle--sw {
-  bottom: -18px;
-  left: -18px;
+  bottom: -19px;
+  left: -19px;
   cursor: nesw-resize;
 }
 
 .resize-handle--se {
-  bottom: -18px;
-  right: -18px;
+  bottom: -19px;
+  right: -19px;
   cursor: nwse-resize;
 }
 

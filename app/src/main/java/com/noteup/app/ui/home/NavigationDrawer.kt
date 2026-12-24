@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BrightnessAuto
@@ -37,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemColors
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -51,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.noteup.app.data.db.FolderEntity
@@ -81,7 +84,27 @@ fun NoteUpDrawerContent(
         HomeViewModel.buildFolderTree(folders, expandedFolderIds)
     }
 
-    ModalDrawerSheet(modifier = Modifier.width(308.dp)) {
+    val primaryNavColors = NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val itemNavColors = NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+    )
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+
+    ModalDrawerSheet(
+        modifier = Modifier.width(308.dp),
+        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
@@ -109,28 +132,62 @@ fun NoteUpDrawerContent(
                 modifier = Modifier.weight(1f),
             ) {
                 item {
+                    val allSelected = activeFilter is NoteFilter.AllNotes
+                    val favSelected = activeFilter is NoteFilter.Favorites
+                    val trashSelected = activeFilter is NoteFilter.Trash
+
                     NavigationDrawerItem(
-                        label = { Text("All Notes") },
+                        label = {
+                            Text(
+                                text = "All Notes",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        },
                         icon = { Icon(Icons.Outlined.Description, contentDescription = null) },
-                        selected = activeFilter is NoteFilter.AllNotes,
+                        selected = allSelected,
                         onClick = { onSelectFilter(NoteFilter.AllNotes) },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        colors = primaryNavColors,
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(48.dp),
                     )
                     NavigationDrawerItem(
-                        label = { Text("Favorites") },
+                        label = {
+                            Text(
+                                text = "Favorites",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (favSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        },
                         icon = { Icon(Icons.Outlined.StarOutline, contentDescription = null) },
-                        selected = activeFilter is NoteFilter.Favorites,
+                        selected = favSelected,
                         onClick = { onSelectFilter(NoteFilter.Favorites) },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        colors = primaryNavColors,
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(46.dp),
                     )
                     NavigationDrawerItem(
-                        label = { Text("Trash") },
+                        label = {
+                            Text(
+                                text = "Trash",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (trashSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        },
                         icon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                        selected = activeFilter is NoteFilter.Trash,
+                        selected = trashSelected,
                         onClick = { onSelectFilter(NoteFilter.Trash) },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                        colors = primaryNavColors,
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .height(46.dp),
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp))
+                    HorizontalDivider(
+                        color = dividerColor,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp),
+                    )
                 }
 
                 // Folders section header
@@ -138,7 +195,7 @@ fun NoteUpDrawerContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -152,11 +209,12 @@ fun NoteUpDrawerContent(
                                 createFolderParentId = null
                                 showCreateFolderDialog = true
                             },
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 Icons.Outlined.CreateNewFolder,
                                 contentDescription = "New folder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -178,6 +236,7 @@ fun NoteUpDrawerContent(
                             item = item,
                             isSelected = (activeFilter as? NoteFilter.Folder)?.folderId == item.folder.id,
                             isExpanded = item.folder.id in expandedFolderIds,
+                            colors = itemNavColors,
                             onSelect = { onSelectFilter(NoteFilter.Folder(item.folder.id)) },
                             onToggleExpand = {
                                 expandedFolderIds = if (item.folder.id in expandedFolderIds) {
@@ -198,11 +257,14 @@ fun NoteUpDrawerContent(
                 }
 
                 item {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp))
+                    HorizontalDivider(
+                        color = dividerColor,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp),
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -213,11 +275,12 @@ fun NoteUpDrawerContent(
                         )
                         IconButton(
                             onClick = { showCreateTagDialog = true },
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 Icons.Outlined.Add,
                                 contentDescription = "New tag",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -236,10 +299,13 @@ fun NoteUpDrawerContent(
                 } else {
                     items(tags, key = { it.id }) { tag ->
                         var tagMenuExpanded by remember { mutableStateOf(false) }
+                        val tagSelected = (activeFilter as? NoteFilter.Tag)?.tagId == tag.id
                         NavigationDrawerItem(
                             label = {
                                 Text(
                                     text = "#${tag.name}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (tagSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -254,6 +320,7 @@ fun NoteUpDrawerContent(
                                         Icon(
                                             Icons.Outlined.MoreVert,
                                             contentDescription = "Tag options",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -271,15 +338,21 @@ fun NoteUpDrawerContent(
                                     }
                                 }
                             },
-                            selected = (activeFilter as? NoteFilter.Tag)?.tagId == tag.id,
+                            selected = tagSelected,
                             onClick = { onSelectFilter(NoteFilter.Tag(tag.id)) },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                            colors = itemNavColors,
+                            modifier = Modifier
+                                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                .height(42.dp),
                         )
                     }
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            HorizontalDivider(
+                color = dividerColor,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
 
             // Theme selector (Material You System / Light / Dark)
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -287,12 +360,20 @@ fun NoteUpDrawerContent(
                     text = "Appearance",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
                 val modes = listOf(
                     ThemeMode.SYSTEM to Icons.Outlined.BrightnessAuto,
                     ThemeMode.LIGHT to Icons.Outlined.LightMode,
                     ThemeMode.DARK to Icons.Outlined.DarkMode,
+                )
+                val segColors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    activeBorderColor = MaterialTheme.colorScheme.outline,
+                    inactiveBorderColor = MaterialTheme.colorScheme.outline,
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     modes.forEachIndexed { index, (mode, icon) ->
@@ -300,6 +381,7 @@ fun NoteUpDrawerContent(
                             selected = themeMode == mode,
                             onClick = { onThemeModeChange(mode) },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                            colors = segColors,
                             icon = {},
                         ) {
                             Icon(
@@ -360,6 +442,7 @@ private fun FolderTreeRow(
     item: FolderTreeItem,
     isSelected: Boolean,
     isExpanded: Boolean,
+    colors: NavigationDrawerItemColors,
     onSelect: () -> Unit,
     onToggleExpand: () -> Unit,
     onCreateSubfolder: () -> Unit,
@@ -379,6 +462,7 @@ private fun FolderTreeRow(
                     Icon(
                         imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
                         contentDescription = if (isExpanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .size(20.dp)
                             .clickable(onClick = onToggleExpand),
@@ -390,11 +474,18 @@ private fun FolderTreeRow(
                 Icon(
                     imageVector = Icons.Outlined.Folder,
                     contentDescription = null,
+                    tint = if (isSelected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = item.folder.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -409,6 +500,7 @@ private fun FolderTreeRow(
                     Icon(
                         Icons.Outlined.MoreVert,
                         contentDescription = "Folder actions",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -442,7 +534,10 @@ private fun FolderTreeRow(
         },
         selected = isSelected,
         onClick = onSelect,
-        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        colors = colors,
+        modifier = Modifier
+            .padding(NavigationDrawerItemDefaults.ItemPadding)
+            .height(42.dp),
     )
 }
 

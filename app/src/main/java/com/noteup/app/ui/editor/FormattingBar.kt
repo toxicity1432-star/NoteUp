@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -101,7 +102,7 @@ fun NoteFormattingBottomBar(
     var activePalette by remember { mutableStateOf(SubPalette.NONE) }
 
     Surface(
-        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -109,6 +110,8 @@ fun NoteFormattingBottomBar(
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
             // Optional secondary color / font-size strip
             AnimatedVisibility(visible = isFormattingExpanded && activePalette != SubPalette.NONE) {
                 Column {
@@ -137,7 +140,7 @@ fun NoteFormattingBottomBar(
                         )
                         SubPalette.NONE -> Unit
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 }
             }
 
@@ -148,9 +151,9 @@ fun NoteFormattingBottomBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         // Headings H1 - H3
                         TextToggleButton(
@@ -286,15 +289,19 @@ fun NoteFormattingBottomBar(
                             onClick = { onCommand("textAlign", "justify") },
                         )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 }
             }
 
             // Minimal always-accessible bar above keyboard: Aa toggle, + Image, Checklist, Undo/Redo
+            val historyIconColors = IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -329,12 +336,14 @@ fun NoteFormattingBottomBar(
                     IconButton(
                         onClick = { onCommand("undo", null) },
                         enabled = selection.canUndo,
+                        colors = historyIconColors,
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
                     }
                     IconButton(
                         onClick = { onCommand("redo", null) },
                         enabled = selection.canRedo,
+                        colors = historyIconColors,
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo")
                     }
@@ -356,7 +365,7 @@ private fun FormatIconToggle(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(38.dp)
+            .size(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(onClick = onClick),
@@ -376,11 +385,11 @@ private fun TextToggleButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .height(38.dp)
+            .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 9.dp),
     ) {
         Text(
             text = label,
@@ -395,9 +404,9 @@ private fun TextToggleButton(
 private fun VerticalBarDivider() {
     Box(
         modifier = Modifier
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 3.dp)
             .width(1.dp)
-            .height(22.dp)
+            .height(20.dp)
             .background(MaterialTheme.colorScheme.outlineVariant),
     )
 }

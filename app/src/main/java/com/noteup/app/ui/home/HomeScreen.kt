@@ -1,5 +1,6 @@
 package com.noteup.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DrawerValue
@@ -55,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -129,10 +132,16 @@ fun HomeScreen(
             )
         },
     ) {
+        val topBarColors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
             topBar = {
                 if (isSearchActive) {
                     TopAppBar(
+                        colors = topBarColors,
                         title = {
                             OutlinedTextField(
                                 value = searchQuery,
@@ -150,16 +159,22 @@ fun HomeScreen(
                     )
                 } else {
                     TopAppBar(
+                        colors = topBarColors,
                         title = {
                             Text(
                                 text = screenTitle,
+                                style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Outlined.Menu, contentDescription = "Open navigation")
+                                Icon(
+                                    Icons.Outlined.Menu,
+                                    contentDescription = "Open navigation",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                         },
                         actions = {
@@ -171,7 +186,11 @@ fun HomeScreen(
                                 }
                             } else {
                                 IconButton(onClick = { viewModel.setSearchActive(true) }) {
-                                    Icon(Icons.Outlined.Search, contentDescription = "Search notes")
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = "Search notes",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 IconButton(onClick = viewModel::toggleViewMode) {
                                     Icon(
@@ -181,6 +200,7 @@ fun HomeScreen(
                                             Icons.Outlined.ViewAgenda
                                         },
                                         contentDescription = "Toggle list or grid view",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -192,6 +212,9 @@ fun HomeScreen(
                 if (filter !is NoteFilter.Trash) {
                     FloatingActionButton(
                         onClick = { viewModel.createNote(onOpenNote) },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = "New note")
                     }
@@ -244,7 +267,7 @@ fun HomeScreen(
                 } else if (viewMode == NotesViewMode.GRID && filter !is NoteFilter.Trash) {
                     LazyVerticalStaggeredGrid(
                         columns = StaggeredGridCells.Fixed(2),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 88.dp),
                         verticalItemSpacing = 10.dp,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
@@ -266,7 +289,7 @@ fun HomeScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -345,6 +368,8 @@ private fun TrashedFoldersSection(
         )
         folders.forEach { folder ->
             Card(
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ),
@@ -383,7 +408,7 @@ private fun TrashedFoldersSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NoteCard(
+internal fun NoteCard(
     item: NoteWithTags,
     isGrid: Boolean,
     isTrash: Boolean,
@@ -404,12 +429,13 @@ private fun NoteCard(
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(if (isGrid) 12.dp else 14.dp)) {
             if (isGrid && thumbFile != null) {
                 AsyncImage(
                     model = thumbFile,
@@ -431,6 +457,7 @@ private fun NoteCard(
                     Text(
                         text = note.title.ifBlank { "Untitled note" },
                         style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (isGrid) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -468,6 +495,15 @@ private fun NoteCard(
                     item.tags.take(3).forEach { tag ->
                         AssistChip(
                             onClick = {},
+                            shape = RoundedCornerShape(8.dp),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                            border = AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            ),
                             label = {
                                 Text(
                                     text = "#${tag.name}",
@@ -499,6 +535,7 @@ private fun NoteCard(
                             Icon(
                                 Icons.Outlined.RestoreFromTrash,
                                 contentDescription = "Restore",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -533,6 +570,7 @@ private fun NoteCard(
                                 Icon(
                                     Icons.Outlined.MoreVert,
                                     contentDescription = "Note actions",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
