@@ -87,12 +87,23 @@ fun NoteUpDrawerContent(
                 .fillMaxHeight()
                 .padding(vertical = 12.dp),
         ) {
-            Text(
-                text = "NoteUp",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary,
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
+            ) {
+                Text(
+                    text = "NoteUp",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "v1.0.2",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
 
             LazyColumn(
                 modifier = Modifier.weight(1f),

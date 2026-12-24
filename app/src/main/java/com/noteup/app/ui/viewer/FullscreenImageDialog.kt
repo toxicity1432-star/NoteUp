@@ -1,5 +1,6 @@
 package com.noteup.app.ui.viewer
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -40,6 +41,7 @@ fun FullscreenImageDialog(
     imageFile: File,
     onDismiss: () -> Unit,
 ) {
+    val openedAt = remember { SystemClock.elapsedRealtime() }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var dismissDragY by remember { mutableFloatStateOf(0f) }
@@ -60,10 +62,7 @@ fun FullscreenImageDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier = Modifier
@@ -72,7 +71,7 @@ fun FullscreenImageDialog(
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = {
-                            if (scale <= 1.01f) {
+                            if (scale <= 1.01f && SystemClock.elapsedRealtime() - openedAt > 350L) {
                                 onDismiss()
                             }
                         },
