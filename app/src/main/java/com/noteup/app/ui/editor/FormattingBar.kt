@@ -9,36 +9,49 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentDecrease
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignJustify
 import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatClear
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.FormatColorText
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatListNumbered
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,9 +69,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.noteup.app.editor.SelectionState
+import kotlin.math.abs
 
 private enum class SubPalette {
     NONE,
@@ -90,6 +109,19 @@ private val HighlightSwatches = listOf(
 
 private val FontSizeSteps = listOf(12, 14, 16, 18, 20, 24, 28, 32)
 
+private val ImageWrapOptions = listOf(
+    "left" to "Wrap Left",
+    "center" to "Break Text",
+    "right" to "Wrap Right",
+)
+
+private val ImageWidthPresets = listOf(
+    35 to "S",
+    50 to "M",
+    75 to "L",
+    100 to "Full",
+)
+
 @Composable
 fun NoteFormattingBottomBar(
     selection: SelectionState,
@@ -98,8 +130,12 @@ fun NoteFormattingBottomBar(
     onInsertImageClick: () -> Unit,
     onCommand: (command: String, arg: Any?) -> Unit,
     modifier: Modifier = Modifier,
+    onCameraClick: (() -> Unit)? = null,
+    onInsertLinkClick: () -> Unit = {},
+    onPreviewSelectedImage: () -> Unit = {},
 ) {
     var activePalette by remember { mutableStateOf(SubPalette.NONE) }
+    val hasSelectedImage = !selection.selectedImageId.isNullOrBlank()
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -112,8 +148,25 @@ fun NoteFormattingBottomBar(
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
+            // Contextual Image Controls Strip when an image is selected
+            AnimatedVisibility(visible = hasSelectedImage) {
+                Column {
+                    ImageActionStrip(
+                        selectedWrap = selection.selectedImageWrap,
+                        selectedWidth = selection.selectedImageWidth,
+                        onSetWrap = { wrap -> onCommand("setImageWrap", wrap) },
+                        onSetWidth = { width -> onCommand("setImageWidth", width) },
+                        onMoveUp = { onCommand("moveImageUp", null) },
+                        onMoveDown = { onCommand("moveImageDown", null) },
+                        onPreview = onPreviewSelectedImage,
+                        onDelete = { onCommand("deleteSelectedImage", null) },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                }
+            }
+
             // Optional secondary color / font-size strip
-            AnimatedVisibility(visible = isFormattingExpanded && activePalette != SubPalette.NONE) {
+            AnimatedVisibility(visible = !hasSelectedImage && isFormattingExpanded && activePalette != SubPalette.NONE) {
                 Column {
                     when (activePalette) {
                         SubPalette.TEXT_COLOR -> ColorSwatchStrip(
@@ -145,7 +198,7 @@ fun NoteFormattingBottomBar(
             }
 
             // Expanded Google Docs formatting controls
-            AnimatedVisibility(visible = isFormattingExpanded) {
+            AnimatedVisibility(visible = !hasSelectedImage && isFormattingExpanded) {
                 Column {
                     Row(
                         modifier = Modifier
@@ -153,7 +206,7 @@ fun NoteFormattingBottomBar(
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         // Headings H1 - H3
                         TextToggleButton(
@@ -202,7 +255,18 @@ fun NoteFormattingBottomBar(
 
                         VerticalBarDivider()
 
-                        // Text color, Highlight, Font size
+                        // Font size, Text color, Highlight
+                        TextToggleButton(
+                            label = "${selection.fontSize}px",
+                            active = activePalette == SubPalette.FONT_SIZE || selection.fontSize != 16,
+                            onClick = {
+                                activePalette = if (activePalette == SubPalette.FONT_SIZE) {
+                                    SubPalette.NONE
+                                } else {
+                                    SubPalette.FONT_SIZE
+                                }
+                            },
+                        )
                         FormatIconToggle(
                             icon = Icons.Outlined.FormatColorText,
                             contentDescription = "Text color",
@@ -227,21 +291,10 @@ fun NoteFormattingBottomBar(
                                 }
                             },
                         )
-                        TextToggleButton(
-                            label = "${selection.fontSize}px",
-                            active = activePalette == SubPalette.FONT_SIZE || selection.fontSize != 16,
-                            onClick = {
-                                activePalette = if (activePalette == SubPalette.FONT_SIZE) {
-                                    SubPalette.NONE
-                                } else {
-                                    SubPalette.FONT_SIZE
-                                }
-                            },
-                        )
 
                         VerticalBarDivider()
 
-                        // Lists & Checklist
+                        // Lists & Checklist & Indent/Outdent
                         FormatIconToggle(
                             icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                             contentDescription = "Bullet list",
@@ -259,6 +312,54 @@ fun NoteFormattingBottomBar(
                             contentDescription = "Checklist",
                             active = selection.taskList,
                             onClick = { onCommand("taskList", null) },
+                        )
+                        FormatIconToggle(
+                            icon = Icons.AutoMirrored.Outlined.FormatIndentIncrease,
+                            contentDescription = "Indent",
+                            active = false,
+                            enabled = selection.canIndent,
+                            onClick = { onCommand("indent", null) },
+                        )
+                        FormatIconToggle(
+                            icon = Icons.AutoMirrored.Outlined.FormatIndentDecrease,
+                            contentDescription = "Outdent",
+                            active = false,
+                            enabled = selection.canOutdent,
+                            onClick = { onCommand("outdent", null) },
+                        )
+
+                        VerticalBarDivider()
+
+                        // Blockquote, Code block, Horizontal rule, Link, Clear formatting
+                        FormatIconToggle(
+                            icon = Icons.Outlined.FormatQuote,
+                            contentDescription = "Blockquote",
+                            active = selection.blockquote,
+                            onClick = { onCommand("blockquote", null) },
+                        )
+                        FormatIconToggle(
+                            icon = Icons.Outlined.Code,
+                            contentDescription = "Code block",
+                            active = selection.codeBlock,
+                            onClick = { onCommand("codeBlock", null) },
+                        )
+                        FormatIconToggle(
+                            icon = Icons.Outlined.HorizontalRule,
+                            contentDescription = "Horizontal divider",
+                            active = false,
+                            onClick = { onCommand("horizontalRule", null) },
+                        )
+                        FormatIconToggle(
+                            icon = Icons.Outlined.Link,
+                            contentDescription = "Insert link",
+                            active = selection.link,
+                            onClick = onInsertLinkClick,
+                        )
+                        FormatIconToggle(
+                            icon = Icons.Outlined.FormatClear,
+                            contentDescription = "Clear formatting",
+                            active = false,
+                            onClick = { onCommand("clearFormatting", null) },
                         )
 
                         VerticalBarDivider()
@@ -293,7 +394,7 @@ fun NoteFormattingBottomBar(
                 }
             }
 
-            // Minimal always-accessible bar above keyboard: Aa toggle, + Image, Checklist, Undo/Redo
+            // Minimal always-accessible bar above keyboard: Aa toggle, + Image, Camera, Checklist, Undo/Redo
             val historyIconColors = IconButtonDefaults.iconButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
@@ -301,13 +402,13 @@ fun NoteFormattingBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     TextToggleButton(
                         label = "Aa",
@@ -323,6 +424,15 @@ fun NoteFormattingBottomBar(
                             contentDescription = "Insert image",
                             tint = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                    if (onCameraClick != null) {
+                        IconButton(onClick = onCameraClick) {
+                            Icon(
+                                Icons.Outlined.PhotoCamera,
+                                contentDescription = "Take photo",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     FormatIconToggle(
                         icon = Icons.Outlined.CheckBox,
@@ -354,21 +464,110 @@ fun NoteFormattingBottomBar(
 }
 
 @Composable
+private fun ImageActionStrip(
+    selectedWrap: String?,
+    selectedWidth: Int?,
+    onSetWrap: (String) -> Unit,
+    onSetWidth: (Int) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onPreview: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val nearestWidth = selectedWidth?.let { current ->
+        ImageWidthPresets.minByOrNull { abs(it.first - current) }?.first
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ImageWrapOptions.forEach { (wrapKey, wrapLabel) ->
+            TextToggleButton(
+                label = wrapLabel,
+                active = selectedWrap.equals(wrapKey, ignoreCase = true),
+                onClick = { onSetWrap(wrapKey) },
+            )
+        }
+
+        VerticalBarDivider()
+
+        ImageWidthPresets.forEach { (percent, label) ->
+            TextToggleButton(
+                label = label,
+                active = nearestWidth == percent,
+                onClick = { onSetWidth(percent) },
+            )
+        }
+
+        VerticalBarDivider()
+
+        FormatIconToggle(
+            icon = Icons.Outlined.ArrowUpward,
+            contentDescription = "Move image up",
+            active = false,
+            onClick = onMoveUp,
+        )
+        FormatIconToggle(
+            icon = Icons.Outlined.ArrowDownward,
+            contentDescription = "Move image down",
+            active = false,
+            onClick = onMoveDown,
+        )
+
+        VerticalBarDivider()
+
+        FormatIconToggle(
+            icon = Icons.Outlined.OpenInFull,
+            contentDescription = "Preview image",
+            active = false,
+            onClick = onPreview,
+        )
+        FormatIconToggle(
+            icon = Icons.Outlined.DeleteOutline,
+            contentDescription = "Delete image",
+            active = false,
+            tintOverride = MaterialTheme.colorScheme.error,
+            onClick = onDelete,
+        )
+    }
+}
+
+@Composable
 private fun FormatIconToggle(
     icon: ImageVector,
     contentDescription: String,
     active: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
+    tintOverride: Color? = null,
 ) {
     val bg = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    val fg = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val baseFg = tintOverride ?: if (active) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val fg = if (enabled) baseFg else baseFg.copy(alpha = 0.35f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(36.dp)
+            .sizeIn(minWidth = 38.dp, minHeight = 44.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .clickable(onClick = onClick),
+            .toggleable(
+                value = active,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
+            .semantics {
+                selected = active
+            },
     ) {
         Icon(icon, contentDescription = contentDescription, tint = fg, modifier = Modifier.size(20.dp))
     }
@@ -379,17 +578,27 @@ private fun TextToggleButton(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val bg = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    val fg = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val baseFg = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val fg = if (enabled) baseFg else baseFg.copy(alpha = 0.35f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .height(36.dp)
+            .sizeIn(minWidth = 38.dp, minHeight = 44.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
+            .toggleable(
+                value = active,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
+            .semantics {
+                selected = active
+            }
+            .padding(horizontal = 8.dp),
     ) {
         Text(
             text = label,
@@ -422,14 +631,15 @@ private fun ColorSwatchStrip(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 6.dp),
         )
         swatches.forEach { (hex, name) ->
             val isSelected = selectedHex.equals(hex, ignoreCase = true)
@@ -437,26 +647,38 @@ private fun ColorSwatchStrip(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(28.dp)
+                    .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                     .clip(CircleShape)
-                    .background(color)
-                    .border(
-                        width = if (isSelected) 2.5.dp else 1.dp,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outline
-                        },
-                        shape = CircleShape,
-                    )
+                    .semantics {
+                        contentDescription = "$label: $name"
+                        selected = isSelected
+                        role = Role.RadioButton
+                    }
                     .clickable { onSelect(hex) },
             ) {
-                if (hex == null) {
-                    Text(
-                        text = "×",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(
+                            width = if (isSelected) 2.5.dp else 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            shape = CircleShape,
+                        ),
+                ) {
+                    if (hex == null) {
+                        Text(
+                            text = "×",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -473,21 +695,22 @@ private fun FontSizeStrip(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = "Size",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 4.dp),
         )
         IconButton(
             onClick = {
                 val prev = FontSizeSteps[(currentIndex - 1).coerceAtLeast(0)]
                 onSelectSize(prev)
             },
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp),
         ) {
             Icon(Icons.Outlined.Remove, contentDescription = "Decrease font size")
         }
@@ -503,7 +726,7 @@ private fun FontSizeStrip(
                 val next = FontSizeSteps[(currentIndex + 1).coerceAtMost(FontSizeSteps.lastIndex)]
                 onSelectSize(next)
             },
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp),
         ) {
             Icon(Icons.Outlined.Add, contentDescription = "Increase font size")
         }

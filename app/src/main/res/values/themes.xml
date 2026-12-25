@@ -3,4 +3,10 @@
     <style name="Theme.NoteUp" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FDFCFF</item>
     </style>
+
+    <style name="Theme.NoteUp.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FDFCFF</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.NoteUp</item>
+    </style>
 </resources>

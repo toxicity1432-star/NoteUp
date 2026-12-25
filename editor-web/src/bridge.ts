@@ -11,11 +11,20 @@ export interface SelectionState {
   bulletList: boolean;
   orderedList: boolean;
   taskList: boolean;
+  blockquote: boolean;
+  codeBlock: boolean;
+  link: boolean;
+  canIndent: boolean;
+  canOutdent: boolean;
   textAlign: 'left' | 'center' | 'right' | 'justify';
   fontSize: number; // px, default 16
   canUndo: boolean;
   canRedo: boolean;
   selectedImageId: string | null;
+  selectedImageWrap: WrapMode | null;
+  selectedImageWidth: number | null;
+  wordCount: number;
+  charCount: number;
 }
 
 export interface EditorThemeTokens {
@@ -46,6 +55,9 @@ export interface AndroidNativeBridge {
   onImagePreviewRequested(imageId: string, src: string): void;
   onImageDeleted(imageId: string): void;
   onDismissKeyboard?(): void;
+  onOpenExternalUrl?(url: string): void;
+  onImagePasted?(base64Data: string, mimeType: string): void;
+  onFindResults?(activeIndex: number, total: number): void;
 }
 
 declare global {
@@ -62,6 +74,8 @@ export interface NoteUpEditorApi {
   execCommand(command: string, argJson?: string): void;
   flushContent(): string;
   focusEnd(): void;
+  resetForPool(): void;
+  getMarkdown(): string;
 }
 
 export function postReady(): void {
@@ -76,6 +90,10 @@ export function postSelectionChanged(state: SelectionState): void {
   window.NoteUpAndroid?.onSelectionChanged(JSON.stringify(state));
 }
 
+export function postSelectionChangedJson(stateJson: string): void {
+  window.NoteUpAndroid?.onSelectionChanged(stateJson);
+}
+
 export function postImagePreview(imageId: string, src: string): void {
   window.NoteUpAndroid?.onImagePreviewRequested(imageId, src);
 }
@@ -86,6 +104,18 @@ export function postImageDeleted(imageId: string): void {
 
 export function postDismissKeyboard(): void {
   window.NoteUpAndroid?.onDismissKeyboard?.();
+}
+
+export function postOpenExternalUrl(url: string): void {
+  window.NoteUpAndroid?.onOpenExternalUrl?.(url);
+}
+
+export function postImagePasted(base64Data: string, mimeType: string): void {
+  window.NoteUpAndroid?.onImagePasted?.(base64Data, mimeType);
+}
+
+export function postFindResults(activeIndex: number, total: number): void {
+  window.NoteUpAndroid?.onFindResults?.(activeIndex, total);
 }
 
 export function announceToScreenReader(message: string): void {

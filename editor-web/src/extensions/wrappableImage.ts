@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { NodeSelection } from '@tiptap/pm/state';
 import {
   announceToScreenReader,
   postDismissKeyboard,
@@ -66,11 +67,12 @@ function moveImageNodeToTopLevelIndex(
   sourcePos: number,
   targetBlockIndex: number,
   newWrap: WrapMode,
-  newWidthPercent: number
-): void {
+  newWidthPercent: number,
+  preserveNodeSelection = false
+): boolean {
   const { state, view } = editor;
   const sourceNode = state.doc.nodeAt(sourcePos);
-  if (!sourceNode || sourceNode.type.name !== 'wrappableImage') return;
+  if (!sourceNode || sourceNode.type.name !== 'wrappableImage') return false;
 
   const updatedNode = sourceNode.type.create({
     ...sourceNode.attrs,
@@ -98,16 +100,22 @@ function moveImageNodeToTopLevelIndex(
       wrap: newWrap,
       widthPercent: newWidthPercent,
     });
+    if (preserveNodeSelection) {
+      tr = tr.setSelection(NodeSelection.create(tr.doc, sourcePos));
+    }
     view.dispatch(tr);
-    return;
+    return true;
   }
 
+  let nextImagePos: number;
   if (targetPos < sourcePos) {
     tr = tr.delete(sourcePos, sourceEnd);
     tr = tr.insert(targetPos, updatedNode);
+    nextImagePos = targetPos;
   } else {
     tr = tr.insert(targetPos, updatedNode);
     tr = tr.delete(sourcePos, sourceEnd);
+    nextImagePos = targetPos - sourceNode.nodeSize;
   }
 
   // Ensure the document always has a trailing paragraph after an image so user can tap below it
@@ -118,7 +126,46 @@ function moveImageNodeToTopLevelIndex(
     }
   }
 
+  if (preserveNodeSelection) {
+    tr = tr.setSelection(NodeSelection.create(tr.doc, nextImagePos));
+  }
+
   view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
+/**
+ * Moves the currently selected wrappableImage 1 top-level block up (-1) or down (+1),
+ * preserving NodeSelection on the moved image.
+ */
+export function moveSelectedImageByDelta(editor: Editor, delta: -1 | 1): boolean {
+  const { selection, doc } = editor.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'wrappableImage') {
+    return false;
+  }
+
+  const sourcePos = selection.from;
+  let currentIndex = -1;
+  let totalBlocks = 0;
+  doc.forEach((_child, offset) => {
+    if (offset === sourcePos) {
+      currentIndex = totalBlocks;
+    }
+    totalBlocks++;
+  });
+
+  if (currentIndex < 0) return false;
+  if (delta === -1 && currentIndex === 0) return false;
+  if (delta === 1 && currentIndex >= totalBlocks - 1) return false;
+
+  const targetBlockIndex = delta === -1 ? currentIndex - 1 : currentIndex + 2;
+  const wrap = (selection.node.attrs.wrap as WrapMode) || 'center';
+  const widthPercent = clampWidthPercent(
+    Number(selection.node.attrs.widthPercent) || DEFAULT_CENTER_WIDTH_PERCENT,
+    wrap
+  );
+
+  return moveImageNodeToTopLevelIndex(editor, sourcePos, targetBlockIndex, wrap, widthPercent, true);
 }
 
 export const WrappableImage = Node.create({
@@ -540,6 +587,19 @@ export const WrappableImage = Node.create({
           autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
         };
 
+        let cachedBlocks: BlockRect[] = [];
+        let cachedEditorRect: DOMRect | null = null;
+        let cachedScrollY = -1;
+        let cachedGhostW = 120;
+        let cachedGhostH = 90;
+
+        const refreshDragLayoutCache = () => {
+          const pos = typeof getPos === 'function' ? getPos() : -1;
+          cachedEditorRect = editorEl.getBoundingClientRect();
+          cachedBlocks = getTopLevelBlockRects(editor, pos).blocks;
+          cachedScrollY = window.scrollY;
+        };
+
         const beginDrag = (clientX: number, clientY: number, movedImmediately: boolean) => {
           if (isDragging) return;
           isDragging = true;
@@ -559,28 +619,33 @@ export const WrappableImage = Node.create({
             dragGhost.innerHTML = '';
             const ghostImg = document.createElement('img');
             ghostImg.src = String(currentNode.attrs.src ?? '');
-            dragGhost.style.width = `${Math.min(startRect.width, 160)}px`;
-            dragGhost.style.height = `${Math.min(startRect.height, 160)}px`;
+            const ghostWidth = Math.min(startRect.width, 160);
+            const ghostHeight = Math.min(startRect.height, 160);
+            dragGhost.style.width = `${ghostWidth}px`;
+            dragGhost.style.height = `${ghostHeight}px`;
             dragGhost.appendChild(ghostImg);
             dragGhost.hidden = false;
+            cachedGhostW = ghostWidth || 120;
+            cachedGhostH = ghostHeight || 90;
             dragGhost.style.transform = `translate3d(${clientX - Math.min(offsetX, 80)}px, ${clientY - Math.min(offsetY, 80)}px, 0)`;
           }
+          refreshDragLayoutCache();
           updateDropPreview(clientX, clientY);
           stopAutoScroll();
           autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
         };
 
         const updateDropPreview = (clientX: number, clientY: number) => {
-          const pos = typeof getPos === 'function' ? getPos() : -1;
-          const editorRect = editorEl.getBoundingClientRect();
+          if (!cachedEditorRect || window.scrollY !== cachedScrollY) {
+            refreshDragLayoutCache();
+          }
+          const editorRect = cachedEditorRect!;
+          const blocks = cachedBlocks;
           currentSnapWrap = resolveSnapWrapZone(clientX, editorRect.left, editorRect.width);
-          const { blocks } = getTopLevelBlockRects(editor, pos);
           currentTargetBlockIndex = findTargetBlockIndex(clientY, blocks);
 
           if (dragGhost) {
-            const ghostW = dragGhost.offsetWidth || 120;
-            const ghostH = dragGhost.offsetHeight || 90;
-            dragGhost.style.transform = `translate3d(${clientX - ghostW / 2}px, ${clientY - ghostH / 2}px, 0)`;
+            dragGhost.style.transform = `translate3d(${clientX - cachedGhostW / 2}px, ${clientY - cachedGhostH / 2}px, 0)`;
           }
 
           if (dropGuide && dropGuideLabel) {
@@ -619,6 +684,9 @@ export const WrappableImage = Node.create({
         const cleanup = () => {
           clearHoldTimer();
           stopAutoScroll();
+          cachedEditorRect = null;
+          cachedBlocks = [];
+          cachedScrollY = -1;
           document.removeEventListener('keydown', onKeyDown);
           if (isTouch) {
             document.removeEventListener('touchmove', onTouchMove);

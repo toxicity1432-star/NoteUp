@@ -59,6 +59,8 @@ body {
 #editor-shell {
   position: relative;
   min-height: 100vh;
+  max-width: 760px;
+  margin: 0 auto;
   padding: 8px 18px 120px;
 }
 
@@ -155,6 +157,80 @@ body {
   opacity: 0.62;
 }
 
+/* Blockquote */
+.ProseMirror blockquote {
+  margin: 0.6em 0 0.85em;
+  padding: 0.45em 0.9em;
+  border-inline-start: 3.5px solid var(--md-primary);
+  background: color-mix(in srgb, var(--md-surface-variant) 42%, transparent);
+  color: var(--md-on-surface-variant);
+  border-radius: 0 8px 8px 0;
+}
+
+.ProseMirror blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* Inline code and fenced code blocks */
+.ProseMirror code {
+  font-family: ui-monospace, 'Roboto Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.12em 0.35em;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--md-surface-variant) 65%, transparent);
+}
+
+.ProseMirror pre {
+  margin: 0.65em 0 0.9em;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--md-surface-variant) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-outline) 28%, transparent);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: 0.88em;
+  color: var(--md-on-surface);
+}
+
+/* Horizontal divider */
+.ProseMirror hr {
+  border: none;
+  border-top: 1.5px solid color-mix(in srgb, var(--md-outline) 35%, transparent);
+  margin: 1.25em 0;
+}
+
+/* Hyperlinks */
+.ProseMirror a {
+  color: var(--md-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* Find-in-Note match highlights */
+.ProseMirror .find-match {
+  background: rgba(251, 188, 4, 0.38);
+  color: inherit;
+  border-radius: 2px;
+}
+
+:root[data-theme='dark'] .ProseMirror .find-match {
+  background: rgba(253, 214, 99, 0.32);
+}
+
+.ProseMirror .find-match--active {
+  background: #fbbc04;
+  color: #1a1c1e;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(249, 171, 0, 0.72);
+}
+
 /* Placeholder styling */
 .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
@@ -170,6 +246,42 @@ body {
   color: #1a1c1e;
   border-radius: 3px;
   padding: 0.05em 0.12em;
+}
+
+/* Dark-Mode contrast remapping for inline swatch text colors authored in Light Mode */
+:root[data-theme='dark'] .ProseMirror span[style*='#1A1C1E' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(26, 28, 30)'] {
+  color: #e3e2e6 !important;
+}
+
+:root[data-theme='dark'] .ProseMirror span[style*='#D93025' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(217, 48, 37)'] {
+  color: #f28b82 !important;
+}
+
+:root[data-theme='dark'] .ProseMirror span[style*='#E37400' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(227, 116, 0)'] {
+  color: #fdd663 !important;
+}
+
+:root[data-theme='dark'] .ProseMirror span[style*='#188038' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(24, 128, 56)'] {
+  color: #81c995 !important;
+}
+
+:root[data-theme='dark'] .ProseMirror span[style*='#1A73E8' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(26, 115, 232)'] {
+  color: #8ab4f8 !important;
+}
+
+:root[data-theme='dark'] .ProseMirror span[style*='#9334E6' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(147, 52, 230)'] {
+  color: #c58af9 !important;
+}
+
+:root[data-theme='dark'] .ProseMirror span[style*='#6B7280' i],
+:root[data-theme='dark'] .ProseMirror span[style*='rgb(107, 114, 128)'] {
+  color: #9aa0a6 !important;
 }
 
 /* ========================================================
@@ -409,4 +521,14 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.noteup.app.data.db.FolderEntity
 import com.noteup.app.data.db.NoteEntity
 import com.noteup.app.data.db.NoteImageEntity
+import com.noteup.app.data.db.NoteSummaryWithTags
 import com.noteup.app.data.db.NoteTagCrossRef
 import com.noteup.app.data.db.NoteUpDatabase
 import com.noteup.app.data.db.NoteWithTags
@@ -12,7 +13,10 @@ import com.noteup.app.data.db.SyncState
 import com.noteup.app.data.db.TagEntity
 import com.noteup.app.data.media.ImageStorageManager
 import com.noteup.app.data.media.ImportedImage
+import com.noteup.app.data.prefs.NoteSortOrder
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -41,6 +45,47 @@ class NoteUpRepository(
 
     fun observeTrashedNotes(): Flow<List<NoteWithTags>> = noteDao.observeTrashedNotes()
 
+    fun observeAllActiveNoteSummaries(
+        sortOrder: NoteSortOrder = NoteSortOrder.UPDATED_DESC,
+    ): Flow<List<NoteSummaryWithTags>> =
+        noteDao.observeAllActiveNoteSummaries(sortOrder.name)
+
+    fun observeFavoriteNoteSummaries(
+        sortOrder: NoteSortOrder = NoteSortOrder.UPDATED_DESC,
+    ): Flow<List<NoteSummaryWithTags>> =
+        noteDao.observeFavoriteNoteSummaries(sortOrder.name)
+
+    fun observeNoteSummariesInFolder(
+        folderId: String,
+        sortOrder: NoteSortOrder = NoteSortOrder.UPDATED_DESC,
+    ): Flow<List<NoteSummaryWithTags>> =
+        noteDao.observeNoteSummariesInFolder(folderId, sortOrder.name)
+
+    fun observeNoteSummariesByTag(
+        tagId: String,
+        sortOrder: NoteSortOrder = NoteSortOrder.UPDATED_DESC,
+    ): Flow<List<NoteSummaryWithTags>> =
+        noteDao.observeNoteSummariesByTag(tagId, sortOrder.name)
+
+    fun observeTrashedNoteSummaries(): Flow<List<NoteSummaryWithTags>> =
+        noteDao.observeTrashedNoteSummaries()
+
+    fun observeActiveNoteCount(): Flow<Int> = noteDao.observeActiveNoteCount()
+
+    fun observeFavoriteNoteCount(): Flow<Int> = noteDao.observeFavoriteNoteCount()
+
+    fun observeTrashedNoteCount(): Flow<Int> = noteDao.observeTrashedNoteCount()
+
+    fun observeFolderNoteCounts(): Flow<Map<String, Int>> =
+        noteDao.observeFolderNoteCounts().map { counts ->
+            counts.associate { it.id to it.count }
+        }
+
+    fun observeTagNoteCounts(): Flow<Map<String, Int>> =
+        noteDao.observeTagNoteCounts().map { counts ->
+            counts.associate { it.id to it.count }
+        }
+
     fun observeNoteWithTags(noteId: String): Flow<NoteWithTags?> =
         noteDao.observeNoteWithTags(noteId)
 
@@ -51,13 +96,50 @@ class NoteUpRepository(
     fun observeActiveTags(): Flow<List<TagEntity>> = tagDao.observeActiveTags()
 
     fun searchActiveNotes(rawQuery: String): Flow<List<NoteWithTags>> {
-        val ftsQuery = buildSafeFtsQuery(rawQuery)
-        if (ftsQuery.isEmpty()) {
+        if (rawQuery.isBlank()) {
             return observeAllActiveNotes()
         }
+        val ftsQuery = buildSafeFtsQuery(rawQuery)
         val cleanTagQuery = rawQuery.trim().removePrefix("#").trim()
-        val likeQuery = "%$cleanTagQuery%"
+        if (ftsQuery.isEmpty() && cleanTagQuery.none { it.isLetterOrDigit() }) {
+            return flowOf(emptyList())
+        }
+        val likeQuery = buildLikeQuery(cleanTagQuery)
         return noteDao.searchActiveNotes(ftsQuery, likeQuery)
+    }
+
+    fun searchActiveNoteSummaries(
+        rawQuery: String,
+        hasImagesOnly: Boolean = false,
+        favoritesOnly: Boolean = false,
+        folderId: String? = null,
+    ): Flow<List<NoteSummaryWithTags>> {
+        val hasImagesInt = if (hasImagesOnly) 1 else 0
+        val favoritesInt = if (favoritesOnly) 1 else 0
+        if (rawQuery.isBlank()) {
+            return if (!hasImagesOnly && !favoritesOnly && folderId == null) {
+                observeAllActiveNoteSummaries()
+            } else {
+                noteDao.filterActiveNoteSummaries(
+                    hasImagesOnly = hasImagesInt,
+                    favoritesOnly = favoritesInt,
+                    folderId = folderId,
+                )
+            }
+        }
+        val ftsQuery = buildSafeFtsQuery(rawQuery)
+        val cleanTagQuery = rawQuery.trim().removePrefix("#").trim()
+        if (ftsQuery.isEmpty() && cleanTagQuery.none { it.isLetterOrDigit() }) {
+            return flowOf(emptyList())
+        }
+        val likeQuery = buildLikeQuery(cleanTagQuery)
+        return noteDao.searchActiveNoteSummaries(
+            ftsQuery = ftsQuery,
+            likeQuery = likeQuery,
+            hasImagesOnly = hasImagesInt,
+            favoritesOnly = favoritesInt,
+            folderId = folderId,
+        )
     }
 
     // =========================================================================
@@ -77,6 +159,7 @@ class NoteUpRepository(
             plainText = "",
             previewImageId = null,
             isFavorite = false,
+            isPinned = false,
             createdAt = nowMillis,
             updatedAt = nowMillis,
             deletedAt = null,
@@ -130,13 +213,14 @@ class NoteUpRepository(
                     if (imgId !in existingIds) {
                         val file = imageStorage.resolveImageFileById(imgId)
                         if (file.exists()) {
+                            val (width, height) = imageStorage.readImageDimensions(file)
                             imageDao.insertImage(
                                 NoteImageEntity(
                                     id = imgId,
                                     noteId = noteId,
                                     fileName = file.name,
-                                    width = 0,
-                                    height = 0,
+                                    width = width,
+                                    height = height,
                                     createdAt = nowMillis,
                                     deletedAt = null,
                                 )
@@ -153,6 +237,11 @@ class NoteUpRepository(
         noteDao.setFavorite(noteId, !existing.isFavorite, nowMillis)
     }
 
+    suspend fun togglePinned(noteId: String, nowMillis: Long = System.currentTimeMillis()) {
+        val existing = noteDao.getNoteById(noteId) ?: return
+        noteDao.setPinned(noteId, !existing.isPinned, nowMillis)
+    }
+
     suspend fun moveNoteToFolder(
         noteId: String,
         folderId: String?,
@@ -163,6 +252,78 @@ class NoteUpRepository(
 
     suspend fun softDeleteNote(noteId: String, nowMillis: Long = System.currentTimeMillis()) {
         noteDao.softDeleteNote(noteId, nowMillis)
+    }
+
+    suspend fun bulkSoftDeleteNotes(
+        noteIds: Collection<String>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        val distinctIds = noteIds.distinct()
+        if (distinctIds.isEmpty()) return
+        db.withTransaction {
+            distinctIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                noteDao.bulkSoftDeleteNotes(chunk, nowMillis)
+            }
+        }
+    }
+
+    suspend fun bulkMoveNotesToFolder(
+        noteIds: Collection<String>,
+        folderId: String?,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        val distinctIds = noteIds.distinct()
+        if (distinctIds.isEmpty()) return
+        db.withTransaction {
+            distinctIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                noteDao.bulkMoveNotesToFolder(chunk, folderId, nowMillis)
+            }
+        }
+    }
+
+    suspend fun bulkSetFavorite(
+        noteIds: Collection<String>,
+        isFavorite: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        val distinctIds = noteIds.distinct()
+        if (distinctIds.isEmpty()) return
+        db.withTransaction {
+            distinctIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                noteDao.bulkSetFavorite(chunk, isFavorite, nowMillis)
+            }
+        }
+    }
+
+    suspend fun bulkAddTagToNotes(
+        noteIds: Collection<String>,
+        tagId: String,
+    ) {
+        val distinctIds = noteIds.distinct()
+        if (distinctIds.isEmpty()) return
+        val crossRefs = distinctIds.map { noteId ->
+            NoteTagCrossRef(noteId = noteId, tagId = tagId)
+        }
+        db.withTransaction {
+            crossRefs.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                tagDao.insertNoteTagCrossRefs(chunk)
+            }
+        }
+    }
+
+    suspend fun deleteNoteIfBlank(noteId: String): Boolean {
+        return db.withTransaction {
+            val note = noteDao.getNoteById(noteId) ?: return@withTransaction false
+            if (note.title.isBlank() &&
+                note.plainText.isBlank() &&
+                imageDao.getImagesForNote(noteId).isEmpty()
+            ) {
+                noteDao.hardDeleteNote(noteId)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     suspend fun restoreNote(noteId: String, nowMillis: Long = System.currentTimeMillis()) {
@@ -209,9 +370,9 @@ class NoteUpRepository(
         return imported
     }
 
-    suspend fun cleanupOrphanImages() {
+    suspend fun cleanupOrphanImages(gracePeriodMillis: Long = 0L) {
         val referenced = imageDao.getAllReferencedFileNames().toSet()
-        imageStorage.cleanupOrphanFiles(referenced)
+        imageStorage.cleanupOrphanFiles(referenced, gracePeriodMillis = gracePeriodMillis)
     }
 
     // =========================================================================
@@ -349,9 +510,7 @@ class NoteUpRepository(
             val foldersPurged = folderDao.hardDeleteExpiredFolders(cutoff)
             notesPurged + foldersPurged
         }
-        if (deletedCount > 0) {
-            cleanupOrphanImages()
-        }
+        cleanupOrphanImages(gracePeriodMillis = ORPHAN_IMAGE_GRACE_MILLIS)
         return deletedCount
     }
 
@@ -366,6 +525,8 @@ class NoteUpRepository(
     companion object {
         const val EMPTY_TIPTAP_DOC = """{"type":"doc","content":[{"type":"paragraph"}]}"""
         val TRASH_RETENTION_MILLIS: Long = TimeUnit.DAYS.toMillis(30)
+        val ORPHAN_IMAGE_GRACE_MILLIS: Long = TimeUnit.HOURS.toMillis(24)
+        private const val SQLITE_BIND_CHUNK_SIZE = 500
 
         internal fun collectSubtreeFolderIds(
             rootId: String,
@@ -396,6 +557,14 @@ class NoteUpRepository(
                 .map { token -> token.replace(Regex("[^\\p{L}\\p{N}_]"), "") }
                 .filter { it.isNotEmpty() }
             return tokens.joinToString(" ") { "$it*" }
+        }
+
+        internal fun buildLikeQuery(cleaned: String): String {
+            val escaped = cleaned
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            return "%$escaped%"
         }
     }
 }

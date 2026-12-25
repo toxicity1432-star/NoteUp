@@ -1,10 +1,10 @@
 package com.noteup.app.ui.home
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -25,8 +26,9 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StarOutline
@@ -41,12 +43,15 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemColors
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PermanentDrawerSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,12 +83,21 @@ fun NoteUpDrawerContent(
     onCreateTag: (name: String) -> Unit,
     onDeleteTag: (tagId: String) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    activeNoteCount: Int = 0,
+    favoriteNoteCount: Int = 0,
+    trashedNoteCount: Int = 0,
+    folderNoteCounts: Map<String, Int> = emptyMap(),
+    tagNoteCounts: Map<String, Int> = emptyMap(),
+    onExportBackup: (() -> Unit)? = null,
+    onImportBackup: (() -> Unit)? = null,
+    isPermanent: Boolean = false,
 ) {
     var expandedFolderIds by remember { mutableStateOf(setOf<String>()) }
     var createFolderParentId by remember { mutableStateOf<String?>(null) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<FolderEntity?>(null) }
     var showCreateTagDialog by remember { mutableStateOf(false) }
+    var deleteTagTarget by remember { mutableStateOf<TagEntity?>(null) }
 
     val folderTree = remember(folders, expandedFolderIds) {
         HomeViewModel.buildFolderTree(folders, expandedFolderIds)
@@ -103,11 +119,7 @@ fun NoteUpDrawerContent(
     )
     val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
 
-    ModalDrawerSheet(
-        modifier = Modifier.width(308.dp),
-        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
+    val sheetContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
@@ -133,7 +145,7 @@ fun NoteUpDrawerContent(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "v1.0.9",
+                        text = "v1.1.0",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 3.dp),
@@ -158,6 +170,11 @@ fun NoteUpDrawerContent(
                             )
                         },
                         icon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                        badge = if (activeNoteCount > 0) {
+                            { DrawerCountBadge(count = activeNoteCount, selected = allSelected) }
+                        } else {
+                            null
+                        },
                         selected = allSelected,
                         onClick = { onSelectFilter(NoteFilter.AllNotes) },
                         colors = primaryNavColors,
@@ -174,12 +191,17 @@ fun NoteUpDrawerContent(
                             )
                         },
                         icon = { Icon(Icons.Outlined.StarOutline, contentDescription = null) },
+                        badge = if (favoriteNoteCount > 0) {
+                            { DrawerCountBadge(count = favoriteNoteCount, selected = favSelected) }
+                        } else {
+                            null
+                        },
                         selected = favSelected,
                         onClick = { onSelectFilter(NoteFilter.Favorites) },
                         colors = primaryNavColors,
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
-                            .height(46.dp),
+                            .height(48.dp),
                     )
                     NavigationDrawerItem(
                         label = {
@@ -190,12 +212,17 @@ fun NoteUpDrawerContent(
                             )
                         },
                         icon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                        badge = if (trashedNoteCount > 0) {
+                            { DrawerCountBadge(count = trashedNoteCount, selected = trashSelected) }
+                        } else {
+                            null
+                        },
                         selected = trashSelected,
                         onClick = { onSelectFilter(NoteFilter.Trash) },
                         colors = primaryNavColors,
                         modifier = Modifier
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
-                            .height(46.dp),
+                            .height(48.dp),
                     )
                     HorizontalDivider(
                         color = dividerColor,
@@ -208,7 +235,7 @@ fun NoteUpDrawerContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -222,7 +249,7 @@ fun NoteUpDrawerContent(
                                 createFolderParentId = null
                                 showCreateFolderDialog = true
                             },
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
                         ) {
                             Icon(
                                 Icons.Outlined.CreateNewFolder,
@@ -247,6 +274,7 @@ fun NoteUpDrawerContent(
                     items(folderTree, key = { it.folder.id }) { item ->
                         FolderTreeRow(
                             item = item,
+                            noteCount = folderNoteCounts[item.folder.id] ?: 0,
                             isSelected = (activeFilter as? NoteFilter.Folder)?.folderId == item.folder.id,
                             isExpanded = item.folder.id in expandedFolderIds,
                             colors = itemNavColors,
@@ -277,7 +305,7 @@ fun NoteUpDrawerContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -288,7 +316,7 @@ fun NoteUpDrawerContent(
                         )
                         IconButton(
                             onClick = { showCreateTagDialog = true },
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
                         ) {
                             Icon(
                                 Icons.Outlined.Add,
@@ -313,6 +341,7 @@ fun NoteUpDrawerContent(
                     items(tags, key = { it.id }) { tag ->
                         var tagMenuExpanded by remember { mutableStateOf(false) }
                         val tagSelected = (activeFilter as? NoteFilter.Tag)?.tagId == tag.id
+                        val tagCount = tagNoteCounts[tag.id] ?: 0
                         NavigationDrawerItem(
                             label = {
                                 Text(
@@ -325,29 +354,34 @@ fun NoteUpDrawerContent(
                             },
                             icon = { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null) },
                             badge = {
-                                Box {
-                                    IconButton(
-                                        onClick = { tagMenuExpanded = true },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.MoreVert,
-                                            contentDescription = "Tag options",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (tagCount > 0) {
+                                        DrawerCountBadge(count = tagCount, selected = tagSelected)
                                     }
-                                    DropdownMenu(
-                                        expanded = tagMenuExpanded,
-                                        onDismissRequest = { tagMenuExpanded = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Delete tag") },
-                                            onClick = {
-                                                tagMenuExpanded = false
-                                                onDeleteTag(tag.id)
-                                            },
-                                        )
+                                    Box {
+                                        IconButton(
+                                            onClick = { tagMenuExpanded = true },
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.MoreVert,
+                                                contentDescription = "Tag options for #${tag.name}",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = tagMenuExpanded,
+                                            onDismissRequest = { tagMenuExpanded = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Delete tag") },
+                                                onClick = {
+                                                    tagMenuExpanded = false
+                                                    deleteTagTarget = tag
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -356,8 +390,58 @@ fun NoteUpDrawerContent(
                             colors = itemNavColors,
                             modifier = Modifier
                                 .padding(NavigationDrawerItemDefaults.ItemPadding)
-                                .height(42.dp),
+                                .height(48.dp),
                         )
+                    }
+                }
+            }
+
+            if (onExportBackup != null || onImportBackup != null) {
+                HorizontalDivider(
+                    color = dividerColor,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text(
+                        text = "Backup & Restore",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onExportBackup != null) {
+                            OutlinedButton(
+                                onClick = onExportBackup,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.FileUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        if (onImportBackup != null) {
+                            OutlinedButton(
+                                onClick = onImportBackup,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.FileDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Import", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
@@ -376,9 +460,9 @@ fun NoteUpDrawerContent(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 val modes = listOf(
-                    ThemeMode.SYSTEM to Icons.Outlined.BrightnessAuto,
-                    ThemeMode.LIGHT to Icons.Outlined.LightMode,
-                    ThemeMode.DARK to Icons.Outlined.DarkMode,
+                    Triple(ThemeMode.SYSTEM, Icons.Outlined.BrightnessAuto, "Follow system theme"),
+                    Triple(ThemeMode.LIGHT, Icons.Outlined.LightMode, "Light theme"),
+                    Triple(ThemeMode.DARK, Icons.Outlined.DarkMode, "Dark theme"),
                 )
                 val segColors = SegmentedButtonDefaults.colors(
                     activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -389,13 +473,16 @@ fun NoteUpDrawerContent(
                     inactiveBorderColor = MaterialTheme.colorScheme.outline,
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    modes.forEachIndexed { index, (mode, icon) ->
+                    modes.forEachIndexed { index, (mode, icon, accessibleLabel) ->
                         SegmentedButton(
                             selected = themeMode == mode,
                             onClick = { onThemeModeChange(mode) },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
                             colors = segColors,
                             icon = {},
+                            modifier = Modifier.semantics {
+                                contentDescription = accessibleLabel
+                            },
                         ) {
                             Icon(
                                 imageVector = icon,
@@ -406,6 +493,23 @@ fun NoteUpDrawerContent(
                     }
                 }
             }
+        }
+    }
+
+    if (isPermanent) {
+        PermanentDrawerSheet(
+            modifier = Modifier.width(308.dp),
+            drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            sheetContent()
+        }
+    } else {
+        ModalDrawerSheet(
+            modifier = Modifier.width(308.dp),
+            drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+            drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            sheetContent()
         }
     }
 
@@ -448,11 +552,58 @@ fun NoteUpDrawerContent(
             },
         )
     }
+
+    deleteTagTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTagTarget = null },
+            title = { Text("Delete #${target.name}?") },
+            text = {
+                Text(
+                    "This permanently deletes #${target.name} and removes it from all notes. " +
+                        "Your notes will not be deleted.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = target.id
+                        deleteTagTarget = null
+                        onDeleteTag(id)
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTagTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DrawerCountBadge(
+    count: Int,
+    selected: Boolean,
+) {
+    Text(
+        text = count.toString(),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.padding(end = 4.dp),
+    )
 }
 
 @Composable
 private fun FolderTreeRow(
     item: FolderTreeItem,
+    noteCount: Int,
     isSelected: Boolean,
     isExpanded: Boolean,
     colors: NavigationDrawerItemColors,
@@ -463,7 +614,7 @@ private fun FolderTreeRow(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val indent = (item.depth * 16).dp
+    val indent = (item.depth * 14).dp
 
     NavigationDrawerItem(
         label = {
@@ -472,17 +623,21 @@ private fun FolderTreeRow(
                 modifier = Modifier.padding(start = indent),
             ) {
                 if (item.hasChildren) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    IconButton(
+                        onClick = onToggleExpand,
                         modifier = Modifier
-                            .size(20.dp)
-                            .clickable(onClick = onToggleExpand),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                            .size(40.dp)
+                            .minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 } else {
-                    Spacer(modifier = Modifier.width(24.dp))
+                    Spacer(modifier = Modifier.width(40.dp))
                 }
                 Icon(
                     imageVector = Icons.Outlined.Folder,
@@ -494,7 +649,7 @@ private fun FolderTreeRow(
                     },
                     modifier = Modifier.size(20.dp),
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = item.folder.name,
                     style = MaterialTheme.typography.labelLarge,
@@ -505,43 +660,48 @@ private fun FolderTreeRow(
             }
         },
         badge = {
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.MoreVert,
-                        contentDescription = "Folder actions",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (noteCount > 0) {
+                    DrawerCountBadge(count = noteCount, selected = isSelected)
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("New subfolder") },
-                        onClick = {
-                            menuExpanded = false
-                            onCreateSubfolder()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        onClick = {
-                            menuExpanded = false
-                            onRename()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Move to Trash") },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        },
-                    )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            Icons.Outlined.MoreVert,
+                            contentDescription = "Folder actions for ${item.folder.name}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("New subfolder") },
+                            onClick = {
+                                menuExpanded = false
+                                onCreateSubfolder()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = {
+                                menuExpanded = false
+                                onRename()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to Trash") },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -550,7 +710,7 @@ private fun FolderTreeRow(
         colors = colors,
         modifier = Modifier
             .padding(NavigationDrawerItemDefaults.ItemPadding)
-            .height(42.dp),
+            .height(48.dp),
     )
 }
 

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.noteup.app.data.db.NoteUpDatabase
@@ -48,6 +50,7 @@ class NoteUpFeatureFlowsTest {
     private lateinit var repo: NoteUpRepository
     private lateinit var imageStorage: ImageStorageManager
     private lateinit var prefs: UserPreferences
+    private lateinit var viewModelStore: ViewModelStore
 
     @Before
     fun setUp() {
@@ -58,10 +61,15 @@ class NoteUpFeatureFlowsTest {
         imageStorage = ImageStorageManager(context)
         repo = NoteUpRepository(db, imageStorage)
         prefs = UserPreferences(context)
+        viewModelStore = ViewModelStore()
     }
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(50)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
         db.close()
     }
 
@@ -126,7 +134,10 @@ class NoteUpFeatureFlowsTest {
             repo.saveNoteContent(n2.id, "Grocery List", "{}", "Milk, eggs, coffee", emptyList())
         }
 
-        val vm = HomeViewModel(repo, prefs, imageStorage)
+        val vm = ViewModelProvider(
+            viewModelStore,
+            HomeViewModel.factory(repo, prefs, imageStorage),
+        )[HomeViewModel::class.java]
         var openedNoteId: String? = null
 
         composeRule.setContent {
@@ -157,7 +168,7 @@ class NoteUpFeatureFlowsTest {
         composeRule.onNodeWithContentDescription("Search notes").performClick()
         composeRule.onNodeWithText("Search notes, text, or tags…").performTextInput("#japan")
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS)
             runCatching {
                 composeRule.onNodeWithText("Tokyo Itinerary").assertIsDisplayed()
                 composeRule.onNodeWithText("Grocery List").assertDoesNotExist()
@@ -173,5 +184,84 @@ class NoteUpFeatureFlowsTest {
             openedNoteId != null
         }
         assertNotNull(openedNoteId)
+    }
+
+    @Test
+    fun homeScreenSearchQuickFiltersUndoTrashAndCounts() {
+        runBlocking {
+            val favNote = repo.createNote(title = "Pinned Favorite")
+            repo.saveNoteContent(favNote.id, "Pinned Favorite", "{}", "Important travel plan", emptyList())
+            repo.toggleFavorite(favNote.id)
+
+            val regularNote = repo.createNote(title = "Scratchpad")
+            repo.saveNoteContent(regularNote.id, "Scratchpad", "{}", "Temporary draft", emptyList())
+        }
+
+        val vm = ViewModelProvider(
+            viewModelStore,
+            HomeViewModel.factory(repo, prefs, imageStorage),
+        )[HomeViewModel::class.java]
+
+        composeRule.setContent {
+            NoteUpTheme {
+                HomeScreen(
+                    viewModel = vm,
+                    onOpenNote = {},
+                )
+            }
+        }
+
+        // Wait for both notes and drawer counts to emit
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            vm.activeNoteCount.value == 2 && vm.favoriteNoteCount.value == 1
+        }
+        assertEquals(2, vm.activeNoteCount.value)
+        assertEquals(1, vm.favoriteNoteCount.value)
+
+        // Open search and filter by Favorites quick-filter chip
+        composeRule.onNodeWithContentDescription("Search notes").performClick()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasTestTag("search_chip_favorites"),
+        ).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runCatching {
+                composeRule.onNodeWithText("Pinned Favorite").assertIsDisplayed()
+                composeRule.onNodeWithText("Scratchpad").assertDoesNotExist()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithContentDescription("Close search").performClick()
+
+        // Move the first visible note to Trash via overflow menu and verify Undo snackbar restores it
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runCatching {
+                composeRule.onNodeWithText("Scratchpad").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onAllNodes(
+            androidx.compose.ui.test.hasContentDescription("Note actions"),
+        )[0].performClick()
+        composeRule.onNodeWithText("Move to Trash").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            runCatching {
+                composeRule.onNodeWithText("Note moved to Trash").assertIsDisplayed()
+                composeRule.onNodeWithText("Undo").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithText("Undo").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            vm.activeNoteCount.value == 2 && vm.trashedNoteCount.value == 0
+        }
+        assertEquals(2, vm.activeNoteCount.value)
+        assertEquals(0, vm.trashedNoteCount.value)
     }
 }

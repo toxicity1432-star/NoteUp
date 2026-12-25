@@ -5,12 +5,14 @@ import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.util.Base64
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,16 +21,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import com.noteup.app.data.media.ImageStorageManager
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
-import java.io.File
-import java.io.FileInputStream
+import kotlin.math.roundToInt
 
-private val BridgeJson = Json {
+internal val BridgeJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
@@ -38,6 +40,13 @@ private data class PendingImageInsert(
     val assetUrl: String,
     val aspectRatio: Float?,
 )
+
+private class WebViewSlot {
+    var pooledHandle: PooledWebViewHandle? = null
+    var standaloneWebView: WebView? = null
+    val activeWebView: WebView?
+        get() = pooledHandle?.webView ?: standaloneWebView
+}
 
 class NoteEditorController {
     private var webView: WebView? = null
@@ -103,6 +112,18 @@ class NoteEditorController {
         eval("window.NoteUpEditor && window.NoteUpEditor.execCommand($qCmd, $argExpr);")
     }
 
+    fun focusEnd() {
+        if (!isReady) return
+        eval("window.NoteUpEditor && window.NoteUpEditor.focusEnd();")
+    }
+
+    fun resetForPool() {
+        pendingContentJson = null
+        pendingImages.clear()
+        if (!isReady) return
+        eval("window.NoteUpEditor && window.NoteUpEditor.resetForPool();")
+    }
+
     fun flushContent(onResult: (DocumentUpdatePayload?) -> Unit) {
         val view = webView
         if (!isReady || view == null) {
@@ -119,6 +140,40 @@ class NoteEditorController {
         }
     }
 
+    fun exportMarkdown(onResult: (String) -> Unit) {
+        val view = webView
+        if (!isReady || view == null) {
+            onResult("")
+            return
+        }
+        view.post {
+            view.evaluateJavascript("window.NoteUpEditor ? window.NoteUpEditor.getMarkdown() : ''") { raw ->
+                val decoded = runCatching {
+                    if (raw.isNullOrBlank() || raw == "null") "" else BridgeJson.decodeFromString<String>(raw)
+                }.getOrDefault("")
+                onResult(decoded)
+            }
+        }
+    }
+
+    fun printToPdf(context: Context, jobName: String): Boolean {
+        val view = webView ?: return false
+        if (!isReady) return false
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
+        val safeJobName = jobName.ifBlank { "NoteUp Document" }
+        val startPrint = {
+            runCatching {
+                val adapter = view.createPrintDocumentAdapter(safeJobName)
+                printManager.print(safeJobName, adapter, PrintAttributes.Builder().build())
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return startPrint().isSuccess
+        }
+        view.post { startPrint() }
+        return true
+    }
+
     private fun eval(script: String) {
         webView?.post {
             webView?.evaluateJavascript(script, null)
@@ -127,7 +182,7 @@ class NoteEditorController {
 }
 
 /**
- * Public bridge class exposed to Android WebView via `addJavascriptInterface`.
+ * Public bridge class exposed to standalone Android WebView via `addJavascriptInterface`.
  */
 class AndroidBridgeReceiver(
     private val mainHandler: Handler,
@@ -137,6 +192,9 @@ class AndroidBridgeReceiver(
     private val onImagePreviewRequested: (imageId: String, src: String) -> Unit,
     private val onImageDeleted: (imageId: String) -> Unit,
     private val onDismissKeyboard: () -> Unit = {},
+    private val onOpenExternalUrl: (String) -> Unit = {},
+    private val onImagePasted: (ByteArray, String) -> Unit = { _, _ -> },
+    private val onFindResults: (FindMatchState) -> Unit = {},
 ) {
     @JavascriptInterface
     fun onEditorReady() {
@@ -173,28 +231,24 @@ class AndroidBridgeReceiver(
     fun onDismissKeyboard() {
         mainHandler.post { onDismissKeyboard() }
     }
-}
 
-/**
- * Serves local WebP images from `filesDir/images/` with an explicit `image/webp` MIME type
- * so all Android versions and OEM WebViews render inserted images reliably.
- */
-private class LocalImagesPathHandler(private val imagesDir: File) : WebViewAssetLoader.PathHandler {
-    override fun handle(path: String): WebResourceResponse? {
-        val baseCanonical = runCatching { imagesDir.canonicalFile }.getOrNull() ?: return null
-        val target = runCatching { File(baseCanonical, path).canonicalFile }.getOrNull() ?: return null
-        if (!target.path.startsWith(baseCanonical.path + File.separator) || !target.isFile) {
-            return null
-        }
-        val mime = when (target.extension.lowercase()) {
-            "webp" -> "image/webp"
-            "png" -> "image/png"
-            "jpg", "jpeg" -> "image/jpeg"
-            else -> "application/octet-stream"
-        }
-        return runCatching {
-            WebResourceResponse(mime, null, FileInputStream(target))
-        }.getOrNull()
+    @JavascriptInterface
+    fun onOpenExternalUrl(url: String) {
+        mainHandler.post { onOpenExternalUrl(url) }
+    }
+
+    @JavascriptInterface
+    fun onImagePasted(base64Data: String, mimeType: String) {
+        if (base64Data.isBlank()) return
+        val bytes = runCatching { Base64.decode(base64Data, Base64.DEFAULT) }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) return
+        mainHandler.post { onImagePasted(bytes, mimeType) }
+    }
+
+    @JavascriptInterface
+    fun onFindResults(activeIndex: Int, total: Int) {
+        val state = FindMatchState(activeIndex = activeIndex, total = total)
+        mainHandler.post { onFindResults(state) }
     }
 }
 
@@ -208,16 +262,25 @@ fun NoteWebEditor(
     onSelectionChanged: (SelectionState) -> Unit,
     onImagePreviewRequested: (imageId: String, src: String) -> Unit,
     onImageDeleted: (imageId: String) -> Unit,
-    onDismissKeyboard: () -> Unit = {},
     modifier: Modifier = Modifier,
+    webViewPool: WebViewPool? = null,
+    onDismissKeyboard: () -> Unit = {},
+    onOpenExternalUrl: (String) -> Unit = {},
+    onImagePasted: (ByteArray, String) -> Unit = { _, _ -> },
+    onFindResults: (FindMatchState) -> Unit = {},
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val slot = remember { WebViewSlot() }
+    val fontScale = LocalDensity.current.fontScale
     val latestTheme by rememberUpdatedState(themeTokens)
     val latestOnDocumentChanged by rememberUpdatedState(onDocumentChanged)
     val latestOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     val latestOnImagePreviewRequested by rememberUpdatedState(onImagePreviewRequested)
     val latestOnImageDeleted by rememberUpdatedState(onImageDeleted)
     val latestOnDismissKeyboard by rememberUpdatedState(onDismissKeyboard)
+    val latestOnOpenExternalUrl by rememberUpdatedState(onOpenExternalUrl)
+    val latestOnImagePasted by rememberUpdatedState(onImagePasted)
+    val latestOnFindResults by rememberUpdatedState(onFindResults)
     val surfaceColorInt = remember(themeTokens.surface) {
         runCatching { AndroidColor.parseColor(themeTokens.surface) }.getOrDefault(AndroidColor.TRANSPARENT)
     }
@@ -226,9 +289,22 @@ fun NoteWebEditor(
         controller.applyTheme(themeTokens)
     }
 
-    DisposableEffect(controller) {
+    DisposableEffect(controller, webViewPool) {
         onDispose {
             controller.detach()
+            slot.pooledHandle?.let { handle ->
+                webViewPool?.release(handle)
+                slot.pooledHandle = null
+            }
+            slot.standaloneWebView?.let { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+                runCatching {
+                    view.stopLoading()
+                    view.removeJavascriptInterface(JS_BRIDGE_NAME)
+                    view.destroy()
+                }
+                slot.standaloneWebView = null
+            }
         }
     }
 
@@ -236,69 +312,109 @@ fun NoteWebEditor(
         modifier = modifier.fillMaxSize(),
         update = { webView ->
             webView.setBackgroundColor(surfaceColorInt)
+            val targetZoom = (fontScale * 100f).roundToInt().coerceIn(85, 200)
+            if (webView.settings.textZoom != targetZoom) {
+                webView.settings.textZoom = targetZoom
+            }
         },
         factory = { context ->
-            val assetLoader = WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
-                .addPathHandler("/images/", LocalImagesPathHandler(imageStorage.imagesDir))
-                .build()
-
-            WebView(context).apply {
-                setBackgroundColor(surfaceColorInt)
-                alpha = 0f
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.setSupportZoom(false)
-                settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-                isVerticalScrollBarEnabled = true
-
-                webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+            val dismissSoftKeyboard = {
+                val view = slot.activeWebView
+                if (view != null) {
+                    val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(view.windowToken, 0)
                 }
+                latestOnDismissKeyboard()
+            }
 
-                val dismissSoftKeyboard = {
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                    imm?.hideSoftInputFromWindow(windowToken, 0)
-                    latestOnDismissKeyboard()
+            val onSelectionWithImageCheck: (SelectionState) -> Unit = { state ->
+                if (state.selectedImageId != null) {
+                    dismissSoftKeyboard()
                 }
+                latestOnSelectionChanged(state)
+            }
 
-                val bridge = AndroidBridgeReceiver(
-                    mainHandler = mainHandler,
+            if (webViewPool != null) {
+                val callbacks = WebViewBridgeCallbacks(
                     onReady = {
-                        controller.markReady()
                         controller.applyTheme(latestTheme)
-                        animate().alpha(1f).setDuration(100L).start()
+                        controller.markReady()
+                        slot.activeWebView?.animate()?.alpha(1f)?.setDuration(100L)?.start()
                     },
                     onDocumentChanged = { latestOnDocumentChanged(it) },
-                    onSelectionChanged = { state ->
-                        if (state.selectedImageId != null) {
-                            dismissSoftKeyboard()
-                        }
-                        latestOnSelectionChanged(state)
-                    },
+                    onSelectionChanged = onSelectionWithImageCheck,
                     onImagePreviewRequested = { imageId, src ->
                         latestOnImagePreviewRequested(imageId, src)
                     },
                     onImageDeleted = { latestOnImageDeleted(it) },
                     onDismissKeyboard = dismissSoftKeyboard,
+                    onOpenExternalUrl = { latestOnOpenExternalUrl(it) },
+                    onImagePasted = { bytes, mimeType -> latestOnImagePasted(bytes, mimeType) },
+                    onFindResults = { latestOnFindResults(it) },
                 )
-                addJavascriptInterface(bridge, "NoteUpAndroid")
-                controller.attach(this)
+                val handle = webViewPool.acquire(
+                    context = context,
+                    initialTheme = latestTheme,
+                    callbacks = callbacks,
+                )
+                slot.pooledHandle = handle
+                val webView = handle.webView
+                webView.setBackgroundColor(surfaceColorInt)
+                webView.settings.textZoom = (fontScale * 100f).roundToInt().coerceIn(85, 200)
+                controller.attach(webView)
+                controller.applyTheme(latestTheme)
 
-                val mode = if (latestTheme.isDark) "dark" else "light"
-                val initialUrl = android.net.Uri.parse("https://appassets.androidplatform.net/assets/editor/index.html")
-                    .buildUpon()
-                    .appendQueryParameter("theme", mode)
-                    .appendQueryParameter("bg", latestTheme.surface)
-                    .appendQueryParameter("fg", latestTheme.onSurface)
+                if (handle.isReady) {
+                    webView.animate().cancel()
+                    controller.markReady()
+                    webView.alpha = 1f
+                } else {
+                    webView.alpha = 0f
+                }
+                webView
+            } else {
+                val assetLoader = WebViewAssetLoader.Builder()
+                    .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+                    .addPathHandler("/images/", LocalImagesPathHandler(imageStorage.imagesDir))
                     .build()
-                    .toString()
-                loadUrl(initialUrl)
+
+                WebView(context).apply {
+                    slot.standaloneWebView = this
+                    setBackgroundColor(surfaceColorInt)
+                    alpha = 0f
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.setSupportZoom(false)
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    settings.textZoom = (fontScale * 100f).roundToInt().coerceIn(85, 200)
+                    isVerticalScrollBarEnabled = true
+
+                    webViewClient = EditorWebViewClient(assetLoader, context)
+
+                    val bridge = AndroidBridgeReceiver(
+                        mainHandler = mainHandler,
+                        onReady = {
+                            controller.applyTheme(latestTheme)
+                            controller.markReady()
+                            animate().alpha(1f).setDuration(100L).start()
+                        },
+                        onDocumentChanged = { latestOnDocumentChanged(it) },
+                        onSelectionChanged = onSelectionWithImageCheck,
+                        onImagePreviewRequested = { imageId, src ->
+                            latestOnImagePreviewRequested(imageId, src)
+                        },
+                        onImageDeleted = { latestOnImageDeleted(it) },
+                        onDismissKeyboard = dismissSoftKeyboard,
+                        onOpenExternalUrl = { latestOnOpenExternalUrl(it) },
+                        onImagePasted = { bytes, mimeType -> latestOnImagePasted(bytes, mimeType) },
+                        onFindResults = { latestOnFindResults(it) },
+                    )
+                    addJavascriptInterface(bridge, JS_BRIDGE_NAME)
+                    controller.attach(this)
+                    loadUrl(buildEditorInitialUrl(latestTheme))
+                }
             }
         },
     )

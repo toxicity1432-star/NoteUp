@@ -1,10 +1,12 @@
 package com.noteup.app.data.db
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Fts4
+import androidx.room.FtsOptions
 import androidx.room.Index
 import androidx.room.Junction
 import androidx.room.PrimaryKey
@@ -64,6 +66,9 @@ data class FolderEntity(
         Index(value = ["is_favorite"]),
         Index(value = ["updated_at"]),
         Index(value = ["deleted_at"]),
+        Index(value = ["deleted_at", "is_pinned", "updated_at"]),
+        Index(value = ["folder_id", "deleted_at", "is_pinned", "updated_at"]),
+        Index(value = ["is_favorite", "deleted_at", "is_pinned", "updated_at"]),
     ]
 )
 data class NoteEntity(
@@ -80,6 +85,8 @@ data class NoteEntity(
     val previewImageId: String? = null,
     @ColumnInfo(name = "is_favorite")
     val isFavorite: Boolean = false,
+    @ColumnInfo(name = "is_pinned")
+    val isPinned: Boolean = false,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
@@ -90,7 +97,7 @@ data class NoteEntity(
     val syncState: SyncState = SyncState.PENDING,
 )
 
-@Fts4(contentEntity = NoteEntity::class)
+@Fts4(contentEntity = NoteEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
 @Entity(tableName = "notes_fts")
 data class NoteFtsEntity(
     val title: String,
@@ -189,4 +196,50 @@ data class NoteWithTags(
         )
     )
     val tags: List<TagEntity>,
+)
+
+@Immutable
+data class NoteSummary(
+    val id: String,
+    @ColumnInfo(name = "folder_id")
+    val folderId: String?,
+    val title: String,
+    val snippet: String,
+    @ColumnInfo(name = "preview_image_id")
+    val previewImageId: String?,
+    @ColumnInfo(name = "image_count")
+    val imageCount: Int,
+    @ColumnInfo(name = "is_favorite")
+    val isFavorite: Boolean,
+    @ColumnInfo(name = "is_pinned")
+    val isPinned: Boolean,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+    @ColumnInfo(name = "deleted_at")
+    val deletedAt: Long?,
+)
+
+@Immutable
+data class NoteSummaryWithTags(
+    @Embedded
+    val note: NoteSummary,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "id",
+        associateBy = Junction(
+            value = NoteTagCrossRef::class,
+            parentColumn = "note_id",
+            entityColumn = "tag_id",
+        )
+    )
+    val tags: List<TagEntity>,
+)
+
+data class IdCount(
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "cnt")
+    val count: Int,
 )

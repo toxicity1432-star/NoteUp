@@ -1,6 +1,8 @@
 package com.noteup.app.ui.theme
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -10,9 +12,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -82,24 +86,34 @@ fun NoteUpTheme(
         ThemeMode.DARK -> true
     }
 
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val colorScheme = remember(darkTheme, dynamicColor, context, configuration) {
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            darkTheme -> FallbackDarkColorScheme
+            else -> FallbackLightColorScheme
         }
-        darkTheme -> FallbackDarkColorScheme
-        else -> FallbackLightColorScheme
     }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            // Sync Activity window background to active Material You surface so transitions never flash white
-            window.setBackgroundDrawable(ColorDrawable(colorScheme.surface.toArgb()))
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !darkTheme
-            insetsController.isAppearanceLightNavigationBars = !darkTheme
+        val surfaceArgb = colorScheme.surface.toArgb()
+        DisposableEffect(view, darkTheme, surfaceArgb) {
+            val window = view.context.findActivity()?.window
+            if (window != null) {
+                // Sync Activity window background to active Material You surface so transitions never flash white
+                val existingBackground = window.decorView.background as? ColorDrawable
+                if (existingBackground == null || existingBackground.color != surfaceArgb) {
+                    window.setBackgroundDrawable(ColorDrawable(surfaceArgb))
+                }
+                val insetsController = WindowCompat.getInsetsController(window, view)
+                insetsController.isAppearanceLightStatusBars = !darkTheme
+                insetsController.isAppearanceLightNavigationBars = !darkTheme
+            }
+            onDispose {}
         }
     }
 
@@ -108,4 +122,10 @@ fun NoteUpTheme(
         typography = NoteUpTypography,
         content = content,
     )
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

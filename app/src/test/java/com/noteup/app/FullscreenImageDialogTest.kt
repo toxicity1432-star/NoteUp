@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.noteup.app.ui.theme.NoteUpTheme
@@ -101,6 +102,44 @@ class FullscreenImageDialogTest {
                 bmp.recycle()
             }
         }
+    }
+
+    @Test
+    fun missingOrCorruptImageShowsErrorAndRendersOptionalActionButtons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val corruptFile = File(context.cacheDir, "corrupt_preview_photo.webp").apply {
+            writeText("not-a-valid-image-payload")
+        }
+        var shared = false
+        var saved = false
+        var dismissed = false
+
+        composeRule.setContent {
+            NoteUpTheme {
+                FullscreenImageContent(
+                    imageFile = corruptFile,
+                    onDismiss = { dismissed = true },
+                    onShare = { shared = true },
+                    onSaveToGallery = { saved = true },
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeRule.onNodeWithText("Couldn't load image").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        composeRule.onNodeWithContentDescription("Share image").assertIsDisplayed().performClick()
+        assertTrue(shared)
+
+        composeRule.onNodeWithContentDescription("Save image to gallery").assertIsDisplayed().performClick()
+        assertTrue(saved)
+
+        composeRule.onNodeWithText("Close").assertIsDisplayed().performClick()
+        assertTrue(dismissed)
     }
 
     private fun createSamplePhotoFile(context: Context): File {

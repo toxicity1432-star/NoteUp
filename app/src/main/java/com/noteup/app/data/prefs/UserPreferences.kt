@@ -20,6 +20,12 @@ enum class NotesViewMode {
     GRID,
 }
 
+enum class NoteSortOrder {
+    UPDATED_DESC,
+    CREATED_DESC,
+    TITLE_ASC,
+}
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "noteup_prefs")
 
 class UserPreferences(private val context: Context) {
@@ -27,6 +33,7 @@ class UserPreferences(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val VIEW_MODE = stringPreferencesKey("notes_view_mode")
+        val SORT_ORDER = stringPreferencesKey("notes_sort_order")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -39,11 +46,20 @@ class UserPreferences(private val context: Context) {
             .getOrDefault(NotesViewMode.LIST)
     }
 
+    val sortOrder: Flow<NoteSortOrder> = context.dataStore.data.map { prefs ->
+        runCatching { NoteSortOrder.valueOf(prefs[Keys.SORT_ORDER] ?: NoteSortOrder.UPDATED_DESC.name) }
+            .getOrDefault(NoteSortOrder.UPDATED_DESC)
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
     suspend fun setViewMode(mode: NotesViewMode) {
         context.dataStore.edit { it[Keys.VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setSortOrder(order: NoteSortOrder) {
+        context.dataStore.edit { it[Keys.SORT_ORDER] = order.name }
     }
 }
